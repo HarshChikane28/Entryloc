@@ -1,0 +1,101 @@
+Ollama {"version":"0.40.14"}
+[11:18:54Z] pulling ministral-3:8b
+[11:19:28Z] pulling qwen3.5:9b
+[11:20:02Z] pulls done
+NAME              ID              SIZE      MODIFIED               
+qwen3.5:9b        56671c2ab938    6.6 GB    Less than a second ago    
+ministral-3:8b    1922accd5827    6.0 GB    33 seconds ago            
+[11:20:02Z] starting test
+[11:20:02Z] Environment: {"started_utc": "20261105T112002Z", "ollama_version": "0.40.14", "cpus": 4, "mem_total_gb": 15.6, "python": "3.12.11", "platform": "Linux-6.8.0-1064-azure-x86_64-with-glibc2.36"}
+[11:20:02Z] === ministral-3:8b ===
+[11:20:02Z] Model info: {"model": "ministral-3:8b", "digest": "1922accd5827ebe6829e536369195db25eaf664528dc66206d646ea3bb386b71", "size_gb": 6.02, "parameter_size": "8.9B", "quantization": "Q4_K_M", "capabilities": ["completion", "vision", "tools"], "settings": {"seed": 42, "num_ctx": 8192, "temperature": 0.05}, "settings_source": "mistralai/Ministral-3-8B-Instruct-2512 card: temperature below 0.1 for production; its SYSTEM_PROMPT.txt is appended, as in the card's examples", "system_prompt": "appended https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512/resolve/main/SYSTEM_PROMPT.txt (2363 characters)", "think": "not applicable"}
+[11:21:04Z] Warm-up (model load) took 62.0s
+[11:21:04Z] Accuracy 1: ledger mapping (10 lines)
+[11:22:11Z]   M1   PASS  expected='Electricity Charges' got='Electricity Charges'  (67.0s)
+[11:22:21Z]   M2   PASS  expected='Shah Metals (Sundry Creditors)' got='Shah Metals (Sundry Creditors)'  (9.81s)
+[11:22:29Z]   M3   PASS  expected='Bank Charges' got='Bank Charges'  (7.81s)
+[11:22:38Z]   M4   PASS  expected='Ravi Textiles (Sundry Debtors)' got='Ravi Textiles (Sundry Debtors)'  (9.43s)
+[11:22:46Z]   M5   PASS  expected='Telephone Expenses' got='Telephone Expenses'  (7.81s)
+[11:22:53Z]   M6   PASS  expected='Cash' got='Cash'  (6.91s)
+[11:23:01Z]   M7   PASS  expected='Rent' got='Rent'  (7.64s)
+[11:23:09Z]   M8   PASS  expected='GST Payable' got='GST Payable'  (8.67s)
+[11:23:17Z]   M9   PASS  expected='Bank Interest Received' got='Bank Interest Received'  (7.31s)
+[11:23:24Z]   M10  PASS  expected='Salaries' got='Salaries'  (7.44s)
+[11:23:24Z] Accuracy 2: invoice extraction (3 invoices, 8 fields each)
+[11:24:59Z]   E1   PASS  8/8 fields  (94.82s)
+[11:25:41Z]   E2   PASS  8/8 fields  (41.73s)
+[11:26:20Z]   E3   PASS  8/8 fields  (38.86s)
+[11:26:20Z] Calculation 1: arithmetic without tools (4 questions)
+[11:27:16Z]   C1   PASS  expected={'taxable_value': 100000, 'gst': 18000} got={'taxable_value': 100000, 'gst': 18000}  (56.49s)
+[11:28:07Z]   C2   PASS  expected={'answer': 2450} got={'answer': 2450}  (50.94s)
+[11:28:24Z]   C3   FAIL  expected={'answer': 1781520.57} got={'answer': 1402320.57}  (17.25s)
+[11:28:30Z]   C4   PASS  expected={'answer': 13545} got={'answer': 13545}  (6.12s)
+[11:28:30Z] Calculation 2: tool calling with a calculator (3 questions)
+[11:30:08Z]   T-C1  PASS  tool_calls=2 answer_ok=True  (97.2s)
+[11:30:26Z]   T-C2  PASS  tool_calls=1 answer_ok=True  (18.4s)
+[11:31:20Z]   T-C3  PASS  tool_calls=1 answer_ok=True  (54.4s)
+[11:31:20Z] Scores for ministral-3:8b: accuracy 100.0%, calculation 87.5%, speed 4.12 tokens/s, total 616.1s, errors 0
+[11:31:20Z] === qwen3.5:9b ===
+[11:31:21Z] Model info: {"model": "qwen3.5:9b", "digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90", "size_gb": 6.55, "parameter_size": "9.0B", "quantization": "Q4_K_M", "capabilities": ["completion", "vision", "tools", "thinking"], "settings": {"seed": 42, "num_ctx": 8192, "temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}, "settings_source": "Qwen/Qwen3.5-9B card: non-thinking mode settings", "system_prompt": "none", "think": false}
+[11:31:41Z] Warm-up (model load) took 20.35s
+[11:31:41Z] Accuracy 1: ledger mapping (10 lines)
+[11:32:01Z]   M1   PASS  expected='Electricity Charges' got='Electricity Charges'  (20.25s)
+[11:32:24Z]   M2   PASS  expected='Shah Metals (Sundry Creditors)' got='Shah Metals (Sundry Creditors)'  (22.44s)
+[11:32:44Z]   M3   PASS  expected='Bank Charges' got='Bank Charges'  (20.67s)
+[11:33:06Z]   M4   PASS  expected='Ravi Textiles (Sundry Debtors)' got='Ravi Textiles (Sundry Debtors)'  (21.75s)
+[11:33:26Z]   M5   FAIL  expected='Telephone Expenses' got='Office Expenses'  (20.48s)
+[11:33:47Z]   M6   PASS  expected='Cash' got='Cash'  (20.58s)
+[11:34:07Z]   M7   PASS  expected='Rent' got='Rent'  (20.0s)
+[11:34:29Z]   M8   PASS  expected='GST Payable' got='GST Payable'  (21.63s)
+[11:34:48Z]   M9   PASS  expected='Bank Interest Received' got='Bank Interest Received'  (19.72s)
+[11:35:09Z]   M10  PASS  expected='Salaries' got='Salaries'  (20.37s)
+[11:35:09Z] Accuracy 2: invoice extraction (3 invoices, 8 fields each)
+[11:36:01Z]   E1   PASS  8/8 fields  (51.88s)
+[11:36:49Z]   E2   PASS  8/8 fields  (48.56s)
+[11:37:36Z]   E3   PASS  8/8 fields  (46.64s)
+[11:37:36Z] Calculation 1: arithmetic without tools (4 questions)
+[11:37:52Z]   C1   PASS  expected={'taxable_value': 100000, 'gst': 18000} got={'taxable_value': 100000, 'gst': 18000}  (16.01s)
+[11:38:04Z]   C2   PASS  expected={'answer': 2450} got={'answer': 2450}  (12.08s)
+[11:38:27Z]   C3   FAIL  expected={'answer': 1781520.57} got={'answer': 1148840.62}  (23.02s)
+[11:38:40Z]   C4   PASS  expected={'answer': 13545} got={'answer': 13545}  (12.75s)
+[11:38:40Z] Calculation 2: tool calling with a calculator (3 questions)
+[11:39:45Z]   T-C1  PASS  tool_calls=2 answer_ok=True  (65.2s)
+[11:40:36Z]   T-C2  PASS  tool_calls=1 answer_ok=True  (51.4s)
+[11:42:14Z]   T-C3  PASS  tool_calls=1 answer_ok=True  (97.4s)
+[11:42:14Z] Scores for qwen3.5:9b: accuracy 95.0%, calculation 87.5%, speed 4.64 tokens/s, total 632.7s, errors 0
+[11:42:14Z] Summary:
+# Model test: ministral-3:8b vs qwen3.5:9b
+
+Run started 20261105T112002Z (UTC). Synthetic data only. Ranked by accuracy, then calculation, then speed. Rule (Harsh, 2026-11-05): best score wins.
+
+## Ranking
+| Rank | Model | Accuracy | Calculation | Speed (tokens/s) | Total time |
+|---|---|---|---|---|---|
+| 1 | `ministral-3:8b` | 100.0% | 87.5% | 4.12 | 616.1 s |
+| 2 | `qwen3.5:9b` | 95.0% | 87.5% | 4.64 | 632.7 s |
+
+**Winner by the rule: `ministral-3:8b`**
+
+## Detail
+| Model | Mapping | Extraction fields | Invoices fully right | Arithmetic, no tools | Tool test | Prompt tokens/s | Errors |
+|---|---|---|---|---|---|---|---|
+| `ministral-3:8b` | 10/10 | 24/24 | 3/3 | 3/4 | 3/3 | 43.93 | 0 |
+| `qwen3.5:9b` | 9/10 | 24/24 | 3/3 | 3/4 | 3/3 | 15.31 | 0 |
+
+## How the scores are made
+- Accuracy = average of ledger mapping % and invoice-field %.
+- Calculation = average of arithmetic-without-tools % and tool-test %.
+- Speed = generated tokens per second (CPU only). Total time = all test calls after the warm-up.
+
+## Setup
+- Environment: {"started_utc": "20261105T112002Z", "ollama_version": "0.40.14", "cpus": 4, "mem_total_gb": 15.6, "python": "3.12.11", "platform": "Linux-6.8.0-1064-azure-x86_64-with-glibc2.36"}
+- `ministral-3:8b`: size 6.02 GB, 8.9B, Q4_K_M, capabilities ['completion', 'vision', 'tools'], think=not applicable, settings {'seed': 42, 'num_ctx': 8192, 'temperature': 0.05} (mistralai/Ministral-3-8B-Instruct-2512 card: temperature below 0.1 for production; its SYSTEM_PROMPT.txt is appended, as in the card's examples); system prompt: appended https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512/resolve/main/SYSTEM_PROMPT.txt (2363 characters); digest 1922accd5827ebe6829e536369195db25eaf664528dc66206d646ea3bb386b71
+- `qwen3.5:9b`: size 6.55 GB, 9.0B, Q4_K_M, capabilities ['completion', 'vision', 'tools', 'thinking'], think=False, settings {'seed': 42, 'num_ctx': 8192, 'temperature': 0.7, 'top_p': 0.8, 'top_k': 20, 'presence_penalty': 1.5} (Qwen/Qwen3.5-9B card: non-thinking mode settings); system prompt: none; digest 56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90
+
+## Caveats
+- One run per item (seed 42) on a small synthetic set: a first signal, not a final verdict.
+- Speed is CPU-only on a 4-core Codespace; the laptop and an office box will differ.
+- Each model uses its own official sampling settings, so the comparison is "as the maker recommends".
+
+[11:42:14Z] Logs written to /workspaces/ca-ai/runs/20261105T112002Z
+RUN_FINISHED status=0

@@ -1,0 +1,108 @@
+{
+  "environment": {
+    "started_utc": "20261105T112002Z",
+    "ollama_version": "0.40.14",
+    "cpus": 4,
+    "mem_total_gb": 15.6,
+    "python": "3.12.11",
+    "platform": "Linux-6.8.0-1064-azure-x86_64-with-glibc2.36"
+  },
+  "ranked": [
+    {
+      "model": "ministral-3:8b",
+      "digest": "1922accd5827ebe6829e536369195db25eaf664528dc66206d646ea3bb386b71",
+      "size_gb": 6.02,
+      "parameter_size": "8.9B",
+      "quantization": "Q4_K_M",
+      "capabilities": [
+        "completion",
+        "vision",
+        "tools"
+      ],
+      "settings": {
+        "seed": 42,
+        "num_ctx": 8192,
+        "temperature": 0.05
+      },
+      "settings_source": "mistralai/Ministral-3-8B-Instruct-2512 card: temperature below 0.1 for production; its SYSTEM_PROMPT.txt is appended, as in the card's examples",
+      "system_prompt": "appended https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512/resolve/main/SYSTEM_PROMPT.txt (2363 characters)",
+      "think": "not applicable",
+      "mapping": {
+        "correct": 10,
+        "total": 10,
+        "wall_s": 139.8
+      },
+      "extraction": {
+        "fields_correct": 24,
+        "fields_total": 24,
+        "invoices_correct": 3,
+        "invoices_total": 3
+      },
+      "calculation": {
+        "correct": 3,
+        "total": 4
+      },
+      "tool_calling": {
+        "correct": 3,
+        "total": 3
+      },
+      "accuracy_pct": 100.0,
+      "calculation_pct": 87.5,
+      "gen_tokens_per_s": 4.12,
+      "prompt_tokens_per_s": 43.93,
+      "total_wall_s": 616.1,
+      "calls": 23,
+      "errors": []
+    },
+    {
+      "model": "qwen3.5:9b",
+      "digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90",
+      "size_gb": 6.55,
+      "parameter_size": "9.0B",
+      "quantization": "Q4_K_M",
+      "capabilities": [
+        "completion",
+        "vision",
+        "tools",
+        "thinking"
+      ],
+      "settings": {
+        "seed": 42,
+        "num_ctx": 8192,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20,
+        "presence_penalty": 1.5
+      },
+      "settings_source": "Qwen/Qwen3.5-9B card: non-thinking mode settings",
+      "system_prompt": "none",
+      "think": false,
+      "mapping": {
+        "correct": 9,
+        "total": 10,
+        "wall_s": 207.9
+      },
+      "extraction": {
+        "fields_correct": 24,
+        "fields_total": 24,
+        "invoices_correct": 3,
+        "invoices_total": 3
+      },
+      "calculation": {
+        "correct": 3,
+        "total": 4
+      },
+      "tool_calling": {
+        "correct": 3,
+        "total": 3
+      },
+      "accuracy_pct": 95.0,
+      "calculation_pct": 87.5,
+      "gen_tokens_per_s": 4.64,
+      "prompt_tokens_per_s": 15.31,
+      "total_wall_s": 632.7,
+      "calls": 23,
+      "errors": []
+    }
+  ]
+}
