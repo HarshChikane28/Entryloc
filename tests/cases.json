@@ -1,0 +1,55 @@
+{
+  "_note": "Synthetic test data only. Every name, GSTIN, invoice and amount here is made up.",
+  "ledgers": [
+    "Electricity Charges",
+    "Shah Metals (Sundry Creditors)",
+    "Bank Charges",
+    "Ravi Textiles (Sundry Debtors)",
+    "Telephone Expenses",
+    "Cash",
+    "Rent",
+    "GST Payable",
+    "Bank Interest Received",
+    "Salaries",
+    "Office Expenses",
+    "Travelling Expenses",
+    "Term Loan",
+    "Interest on Term Loan"
+  ],
+  "mapping": [
+    {"id": "M1", "narration": "UPI-STATE POWER-ELEC BILL", "drcr": "Dr", "amount": "4,320.00", "expected": "Electricity Charges"},
+    {"id": "M2", "narration": "NEFT-SHAH METALS-INV 2231", "drcr": "Dr", "amount": "1,18,000.00", "expected": "Shah Metals (Sundry Creditors)"},
+    {"id": "M3", "narration": "CHGS-SMS ALERT CHARGES QTR SEP26", "drcr": "Dr", "amount": "17.70", "expected": "Bank Charges"},
+    {"id": "M4", "narration": "NEFT CR-RAVI TEXTILES-INV 0457", "drcr": "Cr", "amount": "52,500.00", "expected": "Ravi Textiles (Sundry Debtors)"},
+    {"id": "M5", "narration": "UPI-MOBILE PREPAID RECHARGE-OFFICE", "drcr": "Dr", "amount": "799.00", "expected": "Telephone Expenses"},
+    {"id": "M6", "narration": "ATM WDL-ANDHERI W", "drcr": "Dr", "amount": "10,000.00", "expected": "Cash"},
+    {"id": "M7", "narration": "IMPS-RENT NOV 2026-SHARMA PROPERTIES", "drcr": "Dr", "amount": "35,000.00", "expected": "Rent"},
+    {"id": "M8", "narration": "GST PAYMENT-CPIN 26112700012345", "drcr": "Dr", "amount": "21,600.00", "expected": "GST Payable"},
+    {"id": "M9", "narration": "INT CR-SB INTEREST Q2", "drcr": "Cr", "amount": "1,245.00", "expected": "Bank Interest Received"},
+    {"id": "M10", "narration": "NEFT-SALARY NOV26-PRIYA DESAI", "drcr": "Dr", "amount": "42,000.00", "expected": "Salaries"}
+  ],
+  "invoices": [
+    {
+      "id": "E1",
+      "text": "TAX INVOICE\nShah Metals\nGSTIN: 27AAKFS4821M1Z3\nInvoice No: SM/2026-27/2231    Date: 03-10-2026\nBill to: Example Traders Pvt Ltd, GSTIN 27AABCE9876K1Z8\nMS Sheets 2mm (HSN 7208), 1,000 kg @ Rs 50.00\nTaxable Value: Rs 50,000.00\nCGST @ 9%: Rs 4,500.00\nSGST @ 9%: Rs 4,500.00\nInvoice Total: Rs 59,000.00",
+      "expected": {"gstin": "27AAKFS4821M1Z3", "invoice_no": "SM/2026-27/2231", "invoice_date": "2026-10-03", "taxable_value": 50000, "cgst": 4500, "sgst": 4500, "igst": 0, "total": 59000}
+    },
+    {
+      "id": "E2",
+      "text": "TAX INVOICE\nGujarat Yarn Mills\nGSTIN: 24AAPFG1357Q1Z9\nInvoice No: GYM/0457    Invoice Date: 14 October 2026\nPlace of Supply: Maharashtra (27)\nBill to: Example Traders Pvt Ltd (GSTIN 27AABCE9876K1Z8)\nCotton fabric (HSN 5208): 400 m @ Rs 300.00 = Rs 1,20,000.00\nIGST @ 18%: Rs 21,600.00\nTotal: Rs 1,41,600.00",
+      "expected": {"gstin": "24AAPFG1357Q1Z9", "invoice_no": "GYM/0457", "invoice_date": "2026-10-14", "taxable_value": 120000, "cgst": 0, "sgst": 0, "igst": 21600, "total": 141600}
+    },
+    {
+      "id": "E3",
+      "text": "INVOICE (GST)\nAndheri Caterers\nGSTIN 27AAKFA2468L1ZK\nBill No. AC-1189 dated 21/10/2026\nCatering service for staff meeting (SAC 996334): Rs 8,000.00\nAdd: CGST 2.5% Rs 200.00, SGST 2.5% Rs 200.00\nGrand Total Rs 8,400.00\nCustomer: Example Traders Pvt Ltd, GSTIN 27AABCE9876K1Z8",
+      "expected": {"gstin": "27AAKFA2468L1ZK", "invoice_no": "AC-1189", "invoice_date": "2026-10-21", "taxable_value": 8000, "cgst": 200, "sgst": 200, "igst": 0, "total": 8400}
+    }
+  ],
+  "calculations": [
+    {"id": "C1", "question": "Rs 1,18,000 is an invoice total that includes GST at 18%. Work out the taxable value and the GST amount.", "keys": ["taxable_value", "gst"], "expected": {"taxable_value": 100000, "gst": 18000}},
+    {"id": "C2", "question": "TDS is deducted at 1% on a contractor payment of Rs 2,45,000. What is the TDS amount?", "keys": ["answer"], "expected": {"answer": 2450}},
+    {"id": "C3", "question": "Add these 12 amounts and give the exact total: 1,18,000.00; 4,320.00; 52,500.00; 26,850.00; 7,999.50; 1,250.75; 3,40,000.00; 18,600.00; 9,45,321.25; 12.40; 2,00,000.00; 66,666.67", "keys": ["answer"], "expected": {"answer": 1781520.57}},
+    {"id": "C4", "question": "GST is charged at 18% on a taxable value of Rs 75,250. What is the GST amount?", "keys": ["answer"], "expected": {"answer": 13545}}
+  ],
+  "tool_questions": ["C1", "C2", "C3"]
+}
