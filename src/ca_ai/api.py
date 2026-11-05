@@ -1,0 +1,185 @@
+"""Local HTTP API for the frontend. Run it with `python -m ca_ai serve`: it listens on 127.0.0.1 only.
+
+Interactive docs: http://127.0.0.1:8765/docs · contract: docs/API.md
+"""
+from __future__ import annotations
+
+from fastapi import BackgroundTasks, FastAPI, File, Form, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
+
+from . import __version__
+from .config import Settings
+from .ledgers import Ledger, read_ledgers
+from .service import Service, WorkflowError
+from .tables import TableError
+
+# The frontend runs on this PC too: a Tauri window or a local dev server.
+LOCAL_ORIGINS = r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$"
+
+
+class CompanyIn(BaseModel):
+    name: str
+    tally_company: str | None = Field(None, description="Company name in Tally (default: same as name)")
+    shadow_company: str | None = Field(None, description="Shadow copy in Tally (default: '<tally_company> (Shadow)')")
+
+
+class LedgerIn(BaseModel):
+    name: str
+    group: str = ""
+
+
+class LedgersIn(BaseModel):
+    ledgers: list[LedgerIn]
+
+
+class ReviewIn(BaseModel):
+    ledger: str
+    reviewer: str
+    note: str = ""
+
+
+class ApproveIn(BaseModel):
+    reviewer: str
+
+
+class PostLiveIn(BaseModel):
+    reviewer: str
+    confirm: bool = False
+
+
+class ForgetRuleIn(BaseModel):
+    key: str
+    drcr: str
+    reviewer: str
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+
+
+def create_app(service: Service | None = None) -> FastAPI:
+    svc = service or Service.from_settings(Settings.from_env())
+    app = FastAPI(title="CA AI backend", version=__version__,
+                  description="Local-only API: the model decides, code acts, the shadow company checks, the CA approves.")
+    app.add_middleware(CORSMiddleware, allow_origin_regex=LOCAL_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+
+    @app.exception_handler(WorkflowError)
+    def workflow_error(_request, exc: WorkflowError):
+        return JSONResponse(status_code=exc.status, content={"detail": exc.message, "problems": exc.problems})
+
+    @app.get("/health")
+    def health():
+        return svc.health()
+
+    # ---- companies and ledgers
+    @app.get("/companies")
+    def list_companies():
+        return svc.companies()
+
+    @app.post("/companies", status_code=201)
+    def create_company(body: CompanyIn):
+        return svc.create_company(body.name, body.tally_company, body.shadow_company)
+
+    @app.get("/companies/{company_id}")
+    def get_company(company_id: int):
+        return svc.company(company_id)
+
+    @app.get("/companies/{company_id}/ledgers")
+    def get_ledgers(company_id: int):
+        return svc.ledgers(company_id)
+
+    @app.put("/companies/{company_id}/ledgers")
+    def put_ledgers(company_id: int, body: LedgersIn):
+        return svc.set_ledgers(company_id, [Ledger(x.name, x.group) for x in body.ledgers], source="API")
+
+    @app.post("/companies/{company_id}/ledgers/upload")
+    def upload_ledgers(company_id: int, file: UploadFile = File(...)):
+        try:
+            ledgers = read_ledgers(file.file.read(), file.filename or "ledgers.csv")
+        except TableError as e:
+            raise WorkflowError(str(e)) from None
+        return svc.set_ledgers(company_id, ledgers, source=f"file {file.filename}")
+
+    @app.post("/companies/{company_id}/ledgers/sync")
+    def sync_ledgers(company_id: int):
+        return svc.sync_ledgers_from_tally(company_id)
+
+    # ---- statement batches
+    @app.get("/companies/{company_id}/batches")
+    def list_batches(company_id: int):
+        return svc.batches(company_id)
+
+    @app.post("/companies/{company_id}/batches", status_code=201)
+    def create_batch(company_id: int, background: BackgroundTasks, file: UploadFile = File(...),
+                     bank_ledger: str = Form(...)):
+        view = svc.create_batch(company_id, file.filename or "statement.csv", file.file.read(), bank_ledger)
+        background.add_task(svc.map_batch, view["id"])  # the model can take minutes; poll GET /batches/{id}
+        return view
+
+    @app.get("/batches/{batch_id}")
+    def get_batch(batch_id: int):
+        return svc.batch_view(batch_id)
+
+    @app.post("/batches/{batch_id}/map")
+    def map_batch(batch_id: int, background: BackgroundTasks):
+        background.add_task(svc.map_batch, batch_id)
+        return {"batch_id": batch_id, "mapping": "started"}
+
+    @app.patch("/batches/{batch_id}/lines/{line_no}")
+    def review_line(batch_id: int, line_no: int, body: ReviewIn):
+        return svc.review_line(batch_id, line_no, body.ledger, body.reviewer, body.note)
+
+    @app.get("/batches/{batch_id}/checks")
+    def get_checks(batch_id: int):
+        return svc.checks(batch_id)
+
+    @app.get("/batches/{batch_id}/tally.xml")
+    def get_tally_xml(batch_id: int, target: str = Query("shadow", pattern="^(shadow|live)$")):
+        return Response(svc.tally_xml(batch_id, target), media_type="application/xml")
+
+    @app.post("/batches/{batch_id}/post-shadow")
+    def post_shadow(batch_id: int):
+        return svc.post_shadow(batch_id)
+
+    @app.post("/batches/{batch_id}/approve")
+    def approve(batch_id: int, body: ApproveIn):
+        return svc.approve(batch_id, body.reviewer)
+
+    @app.post("/batches/{batch_id}/post-live")
+    def post_live(batch_id: int, body: PostLiveIn):
+        return svc.post_live(batch_id, body.reviewer, body.confirm)
+
+    # ---- teaching memory and the agent
+    @app.get("/companies/{company_id}/rules")
+    def get_rules(company_id: int):
+        return svc.rules(company_id)
+
+    @app.post("/companies/{company_id}/rules/forget")
+    def forget_rule(company_id: int, body: ForgetRuleIn):
+        return svc.forget_rule(company_id, body.key, body.drcr, body.reviewer)
+
+    @app.get("/companies/{company_id}/teach/export")
+    def export_finetune(company_id: int, bank_ledger: str):
+        return Response(svc.export_finetune(company_id, bank_ledger), media_type="application/jsonl")
+
+    @app.get("/teach/tool-examples")
+    def tool_examples():
+        return [{"task": e.task, "steps": e.steps, "answer": e.answer} for e in svc.tool_examples]
+
+    @app.post("/companies/{company_id}/ask")
+    def ask(company_id: int, body: AskIn):
+        return svc.ask(company_id, body.question)
+
+    # ---- audit log
+    @app.get("/audit")
+    def audit(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
+        return svc.audit.entries(limit, offset)
+
+    @app.get("/audit/verify")
+    def audit_verify():
+        ok, problems = svc.audit.verify()
+        return {"ok": ok, "problems": problems}
+
+    return app
