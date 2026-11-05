@@ -2,6 +2,38 @@
 
 Private repo for the CA AI App build. **Synthetic data only: never commit or upload real client data.**
 
+## Backend (v0.1)
+A local service for the CA's PC: **the model decides, code acts, the shadow company checks, the CA approves.**
+It talks only to localhost (Ollama for the model, TallyPrime's XML server for the books), and refuses anything else.
+
+| Part | File | What it does |
+|---|---|---|
+| Statement import | `src/ca_ai/statements.py` | CSV/Excel bank exports → clean lines; finds the header, joins wrapped narrations, checks every running balance |
+| Ledger mapping | `src/ca_ai/mapping.py` | Confirmed rules first, then the model, with the ledger list as a JSON enum (plus "ASK CA"). Model choices are always flagged for review |
+| Teaching memory | `src/ca_ai/memory.py` | Each CA decision becomes an example (shown to the model next time) and a rule (applied by code next time); exports fine-tuning JSONL |
+| Tool-using agent | `src/ca_ai/agent.py`, `tools.py` | Typed tools (calculator, GST split/tax, GSTIN check, ledger search); worked examples in `src/ca_ai/teach/tool_examples.json` |
+| Money and GST | `money.py`, `gst.py`, `calculator.py` | Exact Decimal arithmetic, Indian digit grouping, GSTIN checksum |
+| Vouchers and checks | `vouchers.py`, `checks.py` | Payment / Receipt / Contra built in code; checks before any posting |
+| Tally connector | `tally.py` | XML over HTTP (port 9000): read ledgers, post vouchers to the shadow company, then to the live company |
+| Workflow and storage | `service.py`, `store.py` | Batch states, CA review and approval; SQLite on this PC |
+| Audit log | `audit.py` | Hash-chained JSONL of every AI step, review, approval and posting |
+| Local API | `api.py` | For the frontend: see [docs/API.md](docs/API.md) |
+
+```bash
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m pytest
+.venv\Scripts\python -m ca_ai serve
+.venv\Scripts\python -m ca_ai eval --data D:\ca-ai\testdata --learn --runs 3
+```
+- `serve` runs the API on `http://127.0.0.1:8765` (docs at `/docs`). Settings: `CA_AI_DATA_DIR` (default `./data`),
+  `CA_AI_MODEL` (default `ministral-3:8b`), `CA_AI_OLLAMA_URL`, `CA_AI_TALLY_URL`, `CA_AI_TALLY_EDUCATIONAL` (1/0).
+- `eval` scores ledger mapping on a golden set (`ledgers*.csv` + `bank_lines*.csv` with a `correct_ledger` column);
+  `--learn` simulates a CA correcting as it goes, to measure how much the teaching helps.
+- The tests use a scripted stand-in for the model and a fake Tally server, so they need neither Ollama nor TallyPrime.
+- Not yet: PDF statements, bill-wise allocations, GST on bank charges, encryption at rest (Phase 5), and checks
+  against a real TallyPrime.
+
 ## Model test (development step 1)
 Runs in GitHub Codespaces on a 4-core / 16 GB machine (set in `.devcontainer/devcontainer.json`).
 

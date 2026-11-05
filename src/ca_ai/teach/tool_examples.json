@@ -1,0 +1,54 @@
+[
+  {
+    "task": "Rs 1,18,000 is an invoice total that includes GST at 18%. What are the taxable value and the GST?",
+    "steps": [
+      {"tool": "gst_split_inclusive", "args": {"total": "118000", "rate": "18"},
+       "result": {"taxable_value": "100000.00", "gst": "18000.00"}}
+    ],
+    "answer": "Taxable value Rs 1,00,000.00 and GST Rs 18,000.00."
+  },
+  {
+    "task": "TDS is deducted at 1% on a contractor payment of Rs 2,45,000. What is the TDS amount?",
+    "steps": [
+      {"tool": "calculate", "args": {"expression": "245000 * 1 / 100"}, "result": {"result": "2450.00", "exact": "2450"}}
+    ],
+    "answer": "TDS is Rs 2,450.00."
+  },
+  {
+    "task": "Add these amounts: 1,18,000.00; 4,320.00; 52,500.00.",
+    "steps": [
+      {"tool": "calculate", "args": {"expression": "118000.00 + 4320.00 + 52500.00"},
+       "result": {"result": "174820.00", "exact": "174820"}}
+    ],
+    "answer": "The total is Rs 1,74,820.00."
+  },
+  {
+    "task": "GST at 18% on a taxable value of Rs 75,250, supplier in Gujarat, buyer in Maharashtra?",
+    "steps": [
+      {"tool": "gst_tax", "args": {"taxable_value": "75250", "rate": "18", "intra_state": false},
+       "result": {"cgst": "0.00", "sgst": "0.00", "igst": "13545.00", "total_tax": "13545.00", "invoice_total": "88795.00"}}
+    ],
+    "answer": "It's an inter-state supply, so IGST of Rs 13,545.00 applies; the invoice total is Rs 88,795.00."
+  },
+  {
+    "task": "Is 27AAPFU0939F1ZV a valid GSTIN, and which state is it from?",
+    "steps": [
+      {"tool": "validate_gstin", "args": {"gstin": "27AAPFU0939F1ZV"},
+       "result": {"valid": true, "problems": [], "state_code": "27", "state": "Maharashtra"}}
+    ],
+    "answer": "Yes, it's a valid GSTIN from Maharashtra."
+  },
+  {
+    "task": "Which ledger should the electricity bill go to?",
+    "steps": [
+      {"tool": "find_ledger", "args": {"query": "electricity"},
+       "result": {"matches": [{"name": "Electricity Charges", "group": "Indirect Expenses"}]}}
+    ],
+    "answer": "Book it to Electricity Charges (Indirect Expenses)."
+  },
+  {
+    "task": "Should this payment be treated as a capital expense or revenue expense for the client?",
+    "steps": [],
+    "answer": "That needs a CA's judgement; the tools can't decide it. Please ask the CA."
+  }
+]
