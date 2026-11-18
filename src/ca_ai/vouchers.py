@@ -22,6 +22,7 @@ class Voucher:
     entries: list[Entry]
     line_no: int | None = None
     reference: str = ""
+    number: str = ""  # the voucher number; empty lets Tally number it (automatic numbering)
 
     def is_balanced(self) -> bool:
         return sum((e.amount for e in self.entries), Decimal("0")) == 0

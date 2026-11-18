@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS companies (
     name TEXT NOT NULL,
     tally_company TEXT NOT NULL,
     shadow_company TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    voucher_numbering TEXT NOT NULL DEFAULT 'next_free'
 );
 CREATE TABLE IF NOT EXISTS ledgers (
     company_id INTEGER NOT NULL REFERENCES companies(id),
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS lines (
     reason TEXT NOT NULL DEFAULT '',
     reviewed_by TEXT,
     reviewed_at TEXT,
+    voucher_number TEXT,
     PRIMARY KEY (batch_id, line_no)
 );
 CREATE TABLE IF NOT EXISTS rules (
@@ -71,6 +73,39 @@ CREATE TABLE IF NOT EXISTS rules (
     status TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (company_id, key, drcr)
+);
+CREATE TABLE IF NOT EXISTS new_ledgers (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id),
+    name TEXT NOT NULL,
+    grp TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL,
+    source TEXT NOT NULL,
+    proposed_by TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    batch_id INTEGER,
+    line_no INTEGER,
+    approved_by TEXT,
+    approved_at TEXT,
+    shadow_result TEXT,
+    live_result TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id),
+    kind TEXT NOT NULL,
+    source_file TEXT NOT NULL,
+    status TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    report TEXT,
+    live_result TEXT,
+    error TEXT,
+    approved_by TEXT,
+    approved_at TEXT,
+    created_at TEXT NOT NULL,
+    finished_at TEXT
 );
 CREATE TABLE IF NOT EXISTS examples (
     id INTEGER PRIMARY KEY,
@@ -87,6 +122,9 @@ CREATE TABLE IF NOT EXISTS examples (
 """
 
 BATCH_COLUMNS = {"status", "approved_by", "approved_at", "shadow_result", "live_result"}
+JOB_COLUMNS = {"status", "report", "live_result", "error", "approved_by", "approved_at", "finished_at"}
+NEW_LEDGER_COLUMNS = {"name", "grp", "details", "status", "reason", "approved_by", "approved_at",
+                      "shadow_result", "live_result"}
 
 
 def now_utc() -> str:
@@ -104,6 +142,7 @@ class Company:
     tally_company: str
     shadow_company: str
     created_at: str
+    voucher_numbering: str = "next_free"  # see numbering.py
 
 
 @dataclass
@@ -119,6 +158,47 @@ class Batch:
     approved_at: str | None
     shadow_result: dict | None
     live_result: dict | None
+
+
+@dataclass
+class Job:
+    id: int
+    company_id: int
+    kind: str           # tally_sheet
+    source_file: str
+    status: str         # running → copy_posted → approved → posted (or failed / post_failed)
+    model: str
+    report: dict | None
+    live_result: dict | None
+    error: str | None
+    approved_by: str | None
+    approved_at: str | None
+    created_at: str
+    finished_at: str | None
+
+
+@dataclass
+class NewLedger:
+    id: int
+    company_id: int
+    name: str
+    grp: str
+    details: dict
+    status: str        # proposed → approved → created (in the live books); or rejected
+    source: str        # ca | model
+    proposed_by: str
+    reason: str
+    batch_id: int | None
+    line_no: int | None
+    approved_by: str | None
+    approved_at: str | None
+    shadow_result: dict | None
+    live_result: dict | None
+    created_at: str
+
+    @property
+    def ledger(self) -> Ledger:
+        return Ledger(self.name, self.grp)
 
 
 @dataclass
@@ -138,6 +218,7 @@ class BatchLine:
     reason: str
     reviewed_by: str | None
     reviewed_at: str | None
+    voucher_number: str | None = None  # given at the shadow post (numbering.py)
 
     @property
     def drcr(self) -> str:
@@ -162,6 +243,11 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            # Databases made before 2026-11-16 lack these columns.
+            for table, column, ddl in (("companies", "voucher_numbering", "TEXT NOT NULL DEFAULT 'next_free'"),
+                                       ("lines", "voucher_number", "TEXT")):
+                if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -192,6 +278,15 @@ class Store:
             raise NotFound(f"company {company_id}")
         return Company(**dict(row))
 
+    def set_voucher_numbering(self, company_id: int, choice: str) -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE companies SET voucher_numbering = ? WHERE id = ?", (choice, company_id))
+
+    def set_voucher_numbers(self, batch_id: int, numbers: dict[int, str | None]) -> None:
+        with self.connect() as conn:
+            conn.executemany("UPDATE lines SET voucher_number = ? WHERE batch_id = ? AND line_no = ?",
+                             [(num, batch_id, line_no) for line_no, num in numbers.items()])
+
     def list_companies(self) -> list[Company]:
         with self.connect() as conn:
             return [Company(**dict(r)) for r in conn.execute("SELECT * FROM companies ORDER BY id")]
@@ -203,6 +298,99 @@ class Store:
             conn.executemany("INSERT INTO ledgers (company_id, name, grp) VALUES (?, ?, ?)",
                              [(company_id, led.name, led.group) for led in ledgers])
         return len(ledgers)
+
+    def add_ledger(self, company_id: int, ledger: Ledger) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO ledgers (company_id, name, grp) VALUES (?, ?, ?)",
+                         (company_id, ledger.name, ledger.group))
+
+    # ---- new ledgers (proposed → approved → created)
+    def create_new_ledger(self, company_id: int, name: str, grp: str, details: dict, status: str, source: str,
+                          proposed_by: str, reason: str = "", batch_id: int | None = None,
+                          line_no: int | None = None, approved_by: str | None = None) -> int:
+        now = now_utc()
+        with self.connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO new_ledgers (company_id, name, grp, details, status, source, proposed_by, reason, "
+                "batch_id, line_no, approved_by, approved_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (company_id, name, grp, json.dumps(details, ensure_ascii=False), status, source, proposed_by,
+                 reason, batch_id, line_no, approved_by, now if approved_by else None, now))
+            return cur.lastrowid
+
+    @staticmethod
+    def _new_ledger(row: sqlite3.Row) -> NewLedger:
+        data = dict(row)
+        data["details"] = json.loads(data["details"] or "{}")
+        data["shadow_result"] = _json_or_none(data["shadow_result"])
+        data["live_result"] = _json_or_none(data["live_result"])
+        return NewLedger(**data)
+
+    def get_new_ledger(self, new_id: int) -> NewLedger:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM new_ledgers WHERE id = ?", (new_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"new ledger {new_id}")
+        return self._new_ledger(row)
+
+    def list_new_ledgers(self, company_id: int, statuses: Sequence[str] | None = None) -> list[NewLedger]:
+        sql, args = "SELECT * FROM new_ledgers WHERE company_id = ?", [company_id]
+        if statuses:
+            sql += f" AND status IN ({', '.join('?' for _ in statuses)})"
+            args += list(statuses)
+        with self.connect() as conn:
+            return [self._new_ledger(r) for r in conn.execute(sql + " ORDER BY id", args).fetchall()]
+
+    def update_new_ledger(self, new_id: int, **fields) -> None:
+        unknown = set(fields) - NEW_LEDGER_COLUMNS
+        if unknown:
+            raise ValueError(f"can't update {sorted(unknown)}")
+        values = [json.dumps(v, ensure_ascii=False, default=str) if isinstance(v, (dict, list)) else v
+                  for v in fields.values()]
+        with self.connect() as conn:
+            conn.execute(f"UPDATE new_ledgers SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
+                         (*values, new_id))
+
+    def rename_line_ledger(self, company_id: int, old: str, new: str | None,
+                           locked: Sequence[str] = ("approved", "posted", "post_failed")) -> int:
+        """Point every line of the company's unlocked batches from ledger `old` to `new` (None clears it)."""
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE lines SET ledger = ? WHERE ledger = ? AND batch_id IN (SELECT id FROM batches WHERE "
+                f"company_id = ? AND status NOT IN ({', '.join('?' for _ in locked)}))",
+                (new, old, company_id, *locked))
+            return cur.rowcount
+
+    # ---- jobs (the model works a file into the copy company; the CA approves; the same entries go live)
+    def create_job(self, company_id: int, kind: str, source_file: str, model: str) -> int:
+        with self.connect() as conn:
+            cur = conn.execute("INSERT INTO jobs (company_id, kind, source_file, status, model, created_at) "
+                               "VALUES (?, ?, ?, 'running', ?, ?)", (company_id, kind, source_file, model, now_utc()))
+            return cur.lastrowid
+
+    def get_job(self, job_id: int) -> Job:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"job {job_id}")
+        data = dict(row)
+        data["report"] = _json_or_none(data["report"])
+        data["live_result"] = _json_or_none(data["live_result"])
+        return Job(**data)
+
+    def list_jobs(self, company_id: int) -> list[Job]:
+        with self.connect() as conn:
+            ids = [r["id"] for r in conn.execute("SELECT id FROM jobs WHERE company_id = ? ORDER BY id DESC",
+                                                   (company_id,))]
+        return [self.get_job(i) for i in ids]
+
+    def update_job(self, job_id: int, **fields) -> None:
+        unknown = set(fields) - JOB_COLUMNS
+        if unknown:
+            raise ValueError(f"can't update {sorted(unknown)}")
+        values = [json.dumps(v, ensure_ascii=False, default=str) if isinstance(v, (dict, list)) else v
+                  for v in fields.values()]
+        with self.connect() as conn:
+            conn.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*values, job_id))
 
     def get_ledgers(self, company_id: int) -> list[Ledger]:
         with self.connect() as conn:
@@ -261,7 +449,7 @@ class Store:
             balance=None if row["balance"] is None else Decimal(row["balance"]), reference=row["reference"],
             ledger=row["ledger"], proposed_ledger=row["proposed_ledger"], source=row["source"],
             needs_review=bool(row["needs_review"]), reason=row["reason"], reviewed_by=row["reviewed_by"],
-            reviewed_at=row["reviewed_at"])
+            reviewed_at=row["reviewed_at"], voucher_number=row["voucher_number"])
 
     def get_lines(self, batch_id: int) -> list[BatchLine]:
         with self.connect() as conn:

@@ -42,6 +42,8 @@ def vouchers_xml(company: str, vouchers: Sequence[Voucher], remote_id_prefix: st
         voucher = ET.SubElement(ET.SubElement(data, "TALLYMESSAGE"), "VOUCHER", attrs)
         ET.SubElement(voucher, "DATE").text = v.date.strftime("%Y%m%d")
         ET.SubElement(voucher, "VOUCHERTYPENAME").text = v.vtype
+        if v.number:
+            ET.SubElement(voucher, "VOUCHERNUMBER").text = v.number
         ET.SubElement(voucher, "NARRATION").text = v.narration
         ET.SubElement(voucher, "PERSISTEDVIEW").text = "Accounting Voucher View"
         for e in v.entries:
@@ -142,6 +144,10 @@ class TallyClient:
             raise TallyError(f"can't reach TallyPrime at {self.url} ({e}); is Tally open, with its XML server "
                              "turned on in the Connectivity settings?") from None
 
+    def send(self, xml: str) -> str:
+        """Send one XML request to Tally and return its answer as text."""
+        return self._send(xml)
+
     def is_running(self) -> bool:
         try:
             return "running" in self._send(None, timeout=3).lower()
@@ -150,6 +156,75 @@ class TallyClient:
 
     def fetch_ledgers(self, company: str) -> list[Ledger]:
         return parse_ledgers(self._send(ledgers_request_xml(company)))
+
+    def books_from(self, company: str) -> str:
+        """The company's books-beginning date (YYYYMMDD). Ledger details such as GST and mailing details need it
+        as their 'applicable from' date. Asks without naming a company, so it works for any open company."""
+        xml = ("<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>"
+               "<ID>CaAiCompanies</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML"
+               "</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=\"CaAiCompanies\" "
+               "ISMODIFY=\"No\"><TYPE>Company</TYPE><FETCH>NAME, BOOKSFROM</FETCH></COLLECTION></TDLMESSAGE>"
+               "</TDL></DESC></BODY></ENVELOPE>")
+        try:
+            root = ET.fromstring(sanitize(self._send(xml)))
+        except ET.ParseError as e:
+            raise TallyError(f"can't read Tally's company list: {e}") from None
+        for el in root.iter("COMPANY"):
+            if " ".join((el.get("NAME") or "").split()).casefold() == " ".join(company.split()).casefold():
+                value = "".join((el.findtext("BOOKSFROM") or "").split())
+                if value:
+                    return value
+        raise TallyError(f"the Tally company {company!r} isn't open in TallyPrime")
+
+    def voucher_type_settings(self, company: str) -> dict[str, dict]:
+        """Each voucher type's numbering: {name: {method: 'Manual' | 'Automatic' | ..., prevent_duplicates: bool}},
+        from its Default numbering series."""
+        xml = ("<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>"
+               "<ID>CaAiVchTypes</ID></HEADER><BODY><DESC><STATICVARIABLES>"
+               f"<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>"
+               "</STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=\"CaAiVchTypes\" ISMODIFY=\"No\">"
+               "<TYPE>VoucherType</TYPE><FETCH>NAME, NUMBERINGMETHOD, VOUCHERNUMBERSERIES.LIST</FETCH></COLLECTION>"
+               "</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>")
+        try:
+            root = ET.fromstring(sanitize(self._send(xml)))
+        except ET.ParseError as e:
+            raise TallyError(f"can't read Tally's voucher types: {e}") from None
+        out = {}
+        for el in root.iter("VOUCHERTYPE"):
+            name = " ".join((el.get("NAME") or "").split())
+            series = [s for s in el.iter("VOUCHERNUMBERSERIES.LIST")]
+            default = next((s for s in series if (s.findtext("NAME") or "").strip() == "Default"),
+                           series[0] if series else None)
+            method = ((default.findtext("NUMBERINGMETHOD") if default is not None else None)
+                      or el.findtext("NUMBERINGMETHOD") or "").strip()
+            prevent = ((default.findtext("PREVENTDUPLICATES") if default is not None else "") or "").strip()
+            if name:
+                out[name] = {"method": method, "prevent_duplicates": prevent.lower() == "yes"}
+        return out
+
+    def voucher_numbers(self, company: str, voucher_type: str, from_date: str, to_date: str = "20991231") -> list[str]:
+        """Every number used by one voucher type, through its Voucher Register (a voucher collection only sees
+        the current financial year)."""
+        xml = ("<ENVELOPE><HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER><BODY><EXPORTDATA><REQUESTDESC>"
+               "<REPORTNAME>Voucher Register</REPORTNAME><STATICVARIABLES>"
+               f"<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY><SVFROMDATE>{from_date}</SVFROMDATE>"
+               f"<SVTODATE>{to_date}</SVTODATE><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>"
+               f"<VOUCHERTYPENAME>{escape(voucher_type)}</VOUCHERTYPENAME></STATICVARIABLES></REQUESTDESC>"
+               "</EXPORTDATA></BODY></ENVELOPE>")
+        try:
+            root = ET.fromstring(sanitize(self._send(xml)))
+        except ET.ParseError as e:
+            raise TallyError(f"can't read Tally's {voucher_type} register: {e}") from None
+        return [" ".join((v.findtext("VOUCHERNUMBER") or "").split()) for v in root.iter("VOUCHER")
+                if " ".join((v.findtext("VOUCHERTYPENAME") or voucher_type).split()) == voucher_type]
+
+    def import_masters(self, company: str, body_xml: str) -> ImportOutcome:
+        """Import master records (e.g. one LEDGER element) into the named company only."""
+        xml = ("<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA>"
+               "<REQUESTDESC><REPORTNAME>All Masters</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>"
+               f"{escape(company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA>"
+               f"<TALLYMESSAGE>{body_xml}</TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>")
+        return parse_import_response(self._send(xml))
 
     def import_vouchers(self, company: str, vouchers: Sequence[Voucher],
                         remote_id_prefix: str | None = None) -> ImportOutcome:

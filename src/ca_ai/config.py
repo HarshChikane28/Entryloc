@@ -37,7 +37,7 @@ class Settings:
     ollama_url: str = "http://127.0.0.1:11434"
     model: str = "ministral-3:8b"  # default model, DECIDED by the 2026-11-05 head-to-head test
     tally_url: str = "http://127.0.0.1:9000"
-    tally_educational_mode: bool = True  # TallyPrime educational mode: only the 1st, 2nd and last day of a month
+    tally_educational_mode: bool = True  # TallyPrime educational mode: only the 1st, 2nd and 31st (it refused 30 April, 2026-11-07)
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir)

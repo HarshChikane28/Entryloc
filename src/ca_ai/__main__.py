@@ -3,6 +3,11 @@
   python -m ca_ai serve                      the local API on http://127.0.0.1:8765 (docs at /docs)
   python -m ca_ai eval --data D:\\ca-ai\\testdata [--learn] [--runs 3]
   python -m ca_ai verify-log                 check the audit log's hash chain
+  python -m ca_ai job run --tally "CA AI LAB" --copy "CA_AI_Test" --file <sheet.xlsx>
+                                             the model works a Tally import sheet into the copy company
+  python -m ca_ai job show <id>              what reached the copy, what was held, what was left out
+  python -m ca_ai job approve <id> --by "CA name"
+  python -m ca_ai job post-live <id> --by "CA name" --confirm
 
 Settings come from environment variables: CA_AI_DATA_DIR, CA_AI_MODEL, CA_AI_OLLAMA_URL, CA_AI_TALLY_URL,
 CA_AI_TALLY_EDUCATIONAL (1 or 0).
@@ -46,6 +51,63 @@ def _eval(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _print_job(view: dict) -> None:
+    s = view["summary"]
+    print(f"\nJob {view['id']}: {view['source_file']}, status {view['status']}" +
+          (f" (error: {view['error']})" if view.get("error") else ""))
+    print(f"  In the copy: {s['ledgers_in_copy']} ledgers, {s['vouchers_in_copy']} vouchers; refused there: "
+          f"{s['refused_in_copy']}; held for the CA: {s['held_for_ca']}; left out (educational dates): "
+          f"{s['left_out_educational']}")
+    print(f"  Model: {view['model']}, {s['tool_calls']} tool calls, {s['model_seconds']} s")
+    for item in view["items"]:
+        mark = "ok " if item["in_copy"] else "NO "
+        print(f"  {mark} {item['label']}" + (f"  ({'; '.join(item['copy_errors'][:1])})" if item["copy_errors"] else ""))
+    for flag in view["held_for_ca"]:
+        print(f"  HELD {flag}")
+    for left in view["left_out"]:
+        print(f"  LEFT OUT {left}")
+    if view.get("model_answer"):  # the model's own last word, e.g. what it skipped and why
+        print("  Model says: " + " ".join(view["model_answer"].split()))
+    if view.get("live_result"):
+        live = view["live_result"]
+        print(f"  Real books {live['company']!r}: {live['posted']} posted, {live['held']} held, {live['refused']} refused")
+        for item in live["items"]:
+            print(f"    {item['status']:<7} {item['label']}" + (f"  ({item['reason']})" if item.get("reason") else ""))
+
+
+def _job(args: argparse.Namespace, settings: Settings) -> int:
+    from .bench.tally_run import keep_awake
+    from .jobs import Jobs
+    from .service import Service, WorkflowError
+
+    keep_awake()  # a job can take many minutes; a sleeping laptop drops the model's connection
+    svc = Service.from_settings(settings)
+    jobs = Jobs(svc, progress=lambda m: print(m, flush=True))
+    try:
+        if args.job_command == "run":
+            company = next((c for c in svc.store.list_companies()
+                            if c.tally_company == args.tally and c.shadow_company == args.copy), None)
+            cid = company.id if company else svc.create_company(args.tally, args.tally, args.copy)["id"]
+            if not svc.store.get_ledgers(cid):
+                svc.sync_ledgers_from_tally(cid)
+            job_id = jobs.start(cid, Path(args.file))
+            view = jobs.run(job_id, Path(args.file))
+            _print_job(view)
+            print(f"\nNext: check the copy company in TallyPrime, then\n"
+                  f"  python -m ca_ai job approve {job_id} --by \"<CA name>\"")
+        elif args.job_command == "show":
+            _print_job(jobs.view(args.id))
+        elif args.job_command == "approve":
+            _print_job(jobs.approve(args.id, args.by))
+            print(f"\nNext: python -m ca_ai job post-live {args.id} --by \"{args.by}\" --confirm")
+        else:
+            _print_job(jobs.post_live(args.id, args.by, args.confirm))
+    except WorkflowError as e:
+        print(f"Stopped: {e.message}" + "".join(f"\n  - {p}" for p in e.problems))
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ca_ai", description="CA AI backend (local only)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -59,6 +121,19 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--runs", type=int, default=1, help="repeat with seeds 1..N to see the spread")
     ev.add_argument("--out", default="runs", help="where to write results")
     sub.add_parser("verify-log", help="check the audit log's hash chain")
+    job = sub.add_parser("job", help="the model works a Tally import sheet into the copy company")
+    jsub = job.add_subparsers(dest="job_command", required=True)
+    run = jsub.add_parser("run")
+    run.add_argument("--tally", required=True, help="the real books: the Tally company's name")
+    run.add_argument("--copy", required=True, help="the copy company in Tally")
+    run.add_argument("--file", required=True)
+    for name in ("show", "approve", "post-live"):
+        cmd = jsub.add_parser(name)
+        cmd.add_argument("id", type=int)
+        if name != "show":
+            cmd.add_argument("--by", required=True, help="the CA's name")
+        if name == "post-live":
+            cmd.add_argument("--confirm", action="store_true", help="needed to write to the real books")
     args = parser.parse_args(argv)
     settings = Settings.from_env()
 
@@ -72,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "eval":
         return _eval(args, settings)
+    if args.command == "job":
+        return _job(args, settings)
     ok, problems = AuditLog(settings.audit_path).verify()
     print("audit log OK" if ok else "audit log BROKEN:\n" + "\n".join(problems))
     return 0 if ok else 1
