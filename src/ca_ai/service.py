@@ -18,8 +18,10 @@ from .ledgers import Ledger, clean_ledgers
 from .llm import LLM, LLMError, OllamaLLM
 from .mapping import LedgerMapper
 from .memory import Memory
+from .numbering import BUILT as NUMBERING_BUILT, CHOICES as NUMBERING_CHOICES, batch_pattern, next_free, settings_differ
+from .new_ledgers import NewLedgerError, allowed_groups, check_group, clean_details, clean_name, key, to_tally_xml
 from .statements import StatementError, read_statement
-from .store import Batch, BatchLine, Company, NotFound, Store, now_utc
+from .store import Batch, BatchLine, Company, NewLedger, NotFound, Store, now_utc
 from .tally import TallyClient, TallyError, vouchers_xml
 from .tools import builtin_tools
 from .vouchers import Voucher, voucher_for_line
@@ -73,17 +75,24 @@ class Service:
 
     def _checks(self, batch: Batch, lines: Sequence[BatchLine] | None = None) -> list[Check]:
         lines = self.store.get_lines(batch.id) if lines is None else lines
-        return run_checks(lines, self.store.get_ledgers(batch.company_id), batch.bank_ledger,
-                          batch.import_problems, self.settings.tally_educational_mode)
+        pending = [nl.name for nl in self.store.list_new_ledgers(batch.company_id, ["proposed"])]
+        return run_checks(lines, self._known_ledgers(batch.company_id), batch.bank_ledger,
+                          batch.import_problems, self.settings.tally_educational_mode, pending)
+
+    def _known_ledgers(self, company_id: int) -> list[Ledger]:
+        """The client's ledger list plus new ledgers the CA has approved (created in Tally at posting time)."""
+        approved = [nl.ledger for nl in self.store.list_new_ledgers(company_id, ["approved"])]
+        return self.store.get_ledgers(company_id) + approved
 
     def _vouchers(self, batch: Batch) -> list[Voucher]:
-        by_name = {led.name: led for led in self.store.get_ledgers(batch.company_id)}
+        by_name = {led.name: led for led in self._known_ledgers(batch.company_id)}
         vouchers = []
         for ln in self.store.get_lines(batch.id):
             if not ln.ledger or ln.ledger not in by_name:
                 raise WorkflowError(f"line {ln.line_no} has no valid ledger yet", 409)
-            vouchers.append(voucher_for_line(ln.to_statement_line(), ln.ledger, batch.bank_ledger,
-                                             by_name[ln.ledger].is_cash_or_bank))
+            v = voucher_for_line(ln.to_statement_line(), ln.ledger, batch.bank_ledger, by_name[ln.ledger].is_cash_or_bank)
+            v.number = ln.voucher_number or ""
+            vouchers.append(v)
         return vouchers
 
     def health(self) -> dict:
@@ -117,6 +126,63 @@ class Service:
         company = self.store.create_company(name, tally_company, shadow_company)
         self.audit.append("system", "company_created", asdict(company))
         return asdict(company)
+
+    def set_voucher_numbering(self, company_id: int, choice: str, reviewer: str) -> dict:
+        """The CA chooses how this client's vouchers are numbered (numbering.CHOICES)."""
+        self._company(company_id)
+        if choice not in NUMBERING_CHOICES:
+            raise WorkflowError(f"unknown numbering {choice!r}; choose one of: {', '.join(NUMBERING_CHOICES)}")
+        if choice not in NUMBERING_BUILT:
+            raise WorkflowError(f"{NUMBERING_CHOICES[choice]}: not available yet", 501)
+        self.store.set_voucher_numbering(company_id, choice)
+        self.audit.append(f"ca:{reviewer}", "voucher_numbering_set", {"company_id": company_id, "choice": choice})
+        return self.company(company_id)
+
+    def _number_vouchers(self, batch: Batch, company: Company, vouchers: list[Voucher]) -> list[Voucher]:
+        """Before the copy post: stop if the copy numbers vouchers differently from the real books; then give each
+        voucher of a Manual-numbered type the next free number, free in both companies (2026-11-16)."""
+        types = {v.vtype for v in vouchers}
+        copy = self.tally.voucher_type_settings(company.shadow_company)
+        real = self.tally.voucher_type_settings(company.tally_company)
+        problems = settings_differ(copy, real, types)
+        if problems:
+            raise WorkflowError("the copy company doesn't number vouchers like the real books", 409, problems)
+        numbers: dict[int, str | None] = {}
+        for vt in sorted(types):
+            todo = sorted((v for v in vouchers if v.vtype == vt), key=lambda v: (v.date, v.line_no or 0))
+            if real[vt]["method"].lower() != "manual":
+                for v in todo:  # Tally numbers these itself
+                    v.number = ""
+                    numbers[v.line_no] = None
+                continue
+            used = (self.tally.voucher_numbers(company.tally_company, vt, self.tally.books_from(company.tally_company))
+                    + self.tally.voucher_numbers(company.shadow_company, vt, self.tally.books_from(company.shadow_company)))
+            if company.voucher_numbering == "batch_pattern":
+                given = [batch_pattern(batch.id, v.line_no) for v in todo]
+                taken = {n.casefold() for n in used} & {n.casefold() for n in given}
+                if taken:
+                    raise WorkflowError("batch-pattern voucher numbers are already used in Tally", 409,
+                                        [f"{vt} {n} is already used in the copy or the real books"
+                                         for n in given if n.casefold() in taken])
+            else:
+                given = next_free(used, len(todo))
+            for v, num in zip(todo, given):
+                v.number = num
+                numbers[v.line_no] = num
+        self.store.set_voucher_numbers(batch.id, numbers)
+        return vouchers
+
+    def _numbers_still_free(self, company: Company, vouchers: list[Voucher]) -> None:
+        """Before the live post: someone may have used one of the numbers in the real books since the copy post."""
+        books_from = None
+        for vt in sorted({v.vtype for v in vouchers if v.number}):
+            books_from = books_from or self.tally.books_from(company.tally_company)
+            used = {n.casefold() for n in self.tally.voucher_numbers(company.tally_company, vt, books_from)}
+            taken = [v.number for v in vouchers if v.vtype == vt and v.number and v.number.casefold() in used]
+            if taken:
+                raise WorkflowError("voucher numbers are already used in the real books", 409,
+                                    [f"{vt} {n} is now taken in {company.tally_company!r}; change a line and post to "
+                                     "the copy again to get new numbers" for n in taken])
 
     def ledgers(self, company_id: int) -> list[dict]:
         self._company(company_id)
@@ -171,13 +237,19 @@ class Service:
         """Map every line that has no mapping yet (or whose model call failed). Safe to run again."""
         batch = self._batch(batch_id)
         company = self._company(batch.company_id)
-        mapper = LedgerMapper(self.llm, self.memory, company.id, company.name,
-                              self.store.get_ledgers(company.id), batch.bank_ledger)
-        counts = {"rule": 0, "model": 0, "none": 0, "asked_ca": 0}
+        known = self._known_ledgers(company.id)
+        groups = list(allowed_groups(led.group for led in known).values())
+        mapper = LedgerMapper(self.llm, self.memory, company.id, company.name, known, batch.bank_ledger,
+                              groups=groups)
+        counts = {"rule": 0, "name": 0, "model": 0, "none": 0, "asked_ca": 0, "new_ledger": 0}
         for ln in self.store.get_lines(batch_id):
             if ln.reviewed_by or ln.source not in ("pending", "none"):
                 continue
             m = mapper.map_line(ln.to_statement_line())
+            if m.new_ledger:
+                m.ledger = self._propose_from_model(company.id, batch_id, ln.line_no, m.new_ledger, m.reason)
+                m.reason = f"new ledger proposed: {m.reason}"
+                counts["new_ledger"] += 1
             self.store.set_mapping(batch_id, ln.line_no, m.ledger, m.source, m.needs_review, m.reason)
             counts[m.source] += 1
             counts["asked_ca"] += m.ledger is None
@@ -190,8 +262,9 @@ class Service:
         self.audit.append("system", "batch_mapped", {"batch_id": batch_id, **counts})
         return self.batch_view(batch_id)
 
-    def _line_view(self, ln: BatchLine, by_name: dict[str, Ledger]) -> dict:
+    def _line_view(self, ln: BatchLine, by_name: dict[str, Ledger], new_by_name: dict | None = None) -> dict:
         led = by_name.get(ln.ledger or "")
+        new = (new_by_name or {}).get(ln.ledger or "")
         vtype = None
         if led is not None:
             vtype = "Contra" if led.is_cash_or_bank else ("Payment" if ln.debit > 0 else "Receipt")
@@ -201,12 +274,16 @@ class Service:
             "balance": _money(ln.balance), "ledger": ln.ledger, "proposed_ledger": ln.proposed_ledger,
             "source": ln.source, "needs_review": ln.needs_review, "reason": ln.reason,
             "reviewed_by": ln.reviewed_by, "reviewed_at": ln.reviewed_at, "voucher_type": vtype,
+            "voucher_number": ln.voucher_number,
+            "new_ledger": None if new is None else {"id": new.id, "status": new.status, "group": new.grp},
         }
 
     def batch_view(self, batch_id: int) -> dict:
         batch = self._batch(batch_id)
         lines = self.store.get_lines(batch_id)
-        by_name = {led.name: led for led in self.store.get_ledgers(batch.company_id)}
+        by_name = {led.name: led for led in self._known_ledgers(batch.company_id)}
+        open_new = {nl.name: nl for nl in self.store.list_new_ledgers(batch.company_id, ["proposed", "approved"])}
+        used = {ln.ledger for ln in lines}
         checks = self._checks(batch, lines)
         return {
             "id": batch.id, "company_id": batch.company_id, "status": batch.status, "bank_ledger": batch.bank_ledger,
@@ -216,14 +293,17 @@ class Service:
                 "lines": len(lines),
                 "pending": sum(ln.source == "pending" for ln in lines),
                 "by_rule": sum(ln.source == "rule" for ln in lines),
+                "by_name": sum(ln.source == "name" for ln in lines),
                 "by_model": sum(ln.source == "model" for ln in lines),
                 "without_ledger": sum(ln.source != "pending" and not ln.ledger for ln in lines),
                 "reviewed": sum(bool(ln.reviewed_by) for ln in lines),
                 "errors": sum(c.severity == "error" for c in checks),
                 "to_review": sum(c.severity == "review" for c in checks),
                 "warnings": sum(c.severity == "warning" for c in checks),
+                "new_ledgers_pending": sum(nl.status == "proposed" for name, nl in open_new.items() if name in used),
             },
-            "lines": [self._line_view(ln, by_name) for ln in lines],
+            "lines": [self._line_view(ln, by_name, open_new) for ln in lines],
+            "new_ledgers": [self._new_view(nl) for name, nl in open_new.items() if name in used],
             "checks": [asdict(c) for c in checks],
         }
 
@@ -235,8 +315,9 @@ class Service:
         reviewer = " ".join((reviewer or "").split())
         if not reviewer:
             raise WorkflowError("the reviewer's name is required")
-        if ledger not in {led.name for led in self.store.get_ledgers(batch.company_id)}:
-            raise WorkflowError(f"{ledger!r} isn't in the ledger list")
+        open_new = {nl.name for nl in self.store.list_new_ledgers(batch.company_id, ["proposed", "approved"])}
+        if ledger not in {led.name for led in self.store.get_ledgers(batch.company_id)} | open_new:
+            raise WorkflowError(f"{ledger!r} isn't in the ledger list or among the new ledgers")
         if ledger == batch.bank_ledger:
             raise WorkflowError("a line can't be booked to its own bank account")
         try:
@@ -251,8 +332,32 @@ class Service:
         self.audit.append(f"ca:{reviewer}", "line_reviewed", {
             "batch_id": batch_id, "line_no": line_no, "proposed": line.proposed_ledger, "chosen": ledger,
             "source": line.source, "note": note, "rule": asdict(rule)})
-        by_name = {led.name: led for led in self.store.get_ledgers(batch.company_id)}
-        return {"line": self._line_view(self.store.get_line(batch_id, line_no), by_name), "rule": asdict(rule)}
+        also = self._apply_rules(batch, line_no) if rule.status == "active" else []
+        by_name = {led.name: led for led in self._known_ledgers(batch.company_id)}
+        new_by_name = {nl.name: nl for nl in self.store.list_new_ledgers(batch.company_id, ["proposed", "approved"])}
+        return {"line": self._line_view(self.store.get_line(batch_id, line_no), by_name, new_by_name),
+                "rule": asdict(rule), "also_mapped": also}
+
+    def _apply_rules(self, batch: Batch, decided_line: int) -> list[int]:
+        """Learn within the statement (2026-11-17): after a CA decision, every line of this batch the CA hasn't
+        reviewed and whose pattern now has an active rule is mapped by that rule at once, so the CA isn't asked
+        again about the same kind of line (the demo statement had 12 identical 'Alfa Provisions' lines)."""
+        allowed = ({led.name for led in self.store.get_ledgers(batch.company_id)} |
+                   {nl.name for nl in self.store.list_new_ledgers(batch.company_id, ["proposed", "approved"])})
+        changed = []
+        for ln in self.store.get_lines(batch.id):
+            if ln.reviewed_by or ln.line_no == decided_line:
+                continue
+            ledger = self.memory.rule_for(batch.company_id, ln.narration, ln.drcr)
+            if ledger and ledger in allowed and ledger != batch.bank_ledger and not (
+                    ln.source == "rule" and ln.ledger == ledger):
+                self.store.set_mapping(batch.id, ln.line_no, ledger, "rule", False,
+                                       f"same pattern as line {decided_line}, which the CA decided")
+                changed.append(ln.line_no)
+        if changed:
+            self.audit.append("system", "lines_mapped_by_rule", {"batch_id": batch.id, "after_line": decided_line,
+                                                                "lines": changed})
+        return changed
 
     def checks(self, batch_id: int) -> list[dict]:
         return [asdict(c) for c in self._checks(self._batch(batch_id))]
@@ -277,12 +382,22 @@ class Service:
         if self.tally is None:
             raise WorkflowError("Tally isn't configured", 503)
         try:
+            if company.voucher_numbering in ("next_free", "batch_pattern"):
+                vouchers = self._number_vouchers(batch, company, vouchers)
+            ledgers = self._create_in_tally(batch, company.shadow_company, "shadow_result", actor)
+            if not all(r["ok"] for r in ledgers):
+                result = {"ok": False, "verified": False, "company": company.shadow_company, "created": 0,
+                          "vouchers": len(vouchers), "ledgers": ledgers, "at": now_utc(),
+                          "line_errors": [r["problem"] for r in ledgers if not r["ok"]]}
+                self.store.update_batch(batch_id, status="proposed", shadow_result=result)
+                self.audit.append(actor, "posted_to_shadow", {"batch_id": batch_id, **result})
+                return self.batch_view(batch_id)
             outcome = self.tally.import_vouchers(company.shadow_company, vouchers)
         except TallyError as e:
             raise WorkflowError(str(e), 503) from None
         verified = outcome.ok and outcome.created == len(vouchers)
         result = {**outcome.as_dict(), "company": company.shadow_company, "vouchers": len(vouchers),
-                  "verified": verified, "at": now_utc()}
+                  "verified": verified, "ledgers": ledgers, "at": now_utc()}
         self.store.update_batch(batch_id, status="shadow_posted" if verified else "proposed", shadow_result=result)
         self.audit.append(actor, "posted_to_shadow", {"batch_id": batch_id, **result})
         return self.batch_view(batch_id)
@@ -314,15 +429,182 @@ class Service:
         if self.tally is None:
             raise WorkflowError("Tally isn't configured", 503)
         try:
+            self._numbers_still_free(company, vouchers)
+            ledgers = self._create_in_tally(batch, company.tally_company, "live_result", f"ca:{reviewer}")
+            if not all(r["ok"] for r in ledgers):
+                # No voucher was sent, so the batch stays approved: fix the ledger in Tally and post again.
+                result = {"ok": False, "company": company.tally_company, "created": 0, "vouchers": len(vouchers),
+                          "ledgers": ledgers, "at": now_utc(),
+                          "line_errors": [r["problem"] for r in ledgers if not r["ok"]]}
+                self.store.update_batch(batch_id, live_result=result)
+                self.audit.append(f"ca:{reviewer}", "posted_to_live", {"batch_id": batch_id, **result})
+                return self.batch_view(batch_id)
             outcome = self.tally.import_vouchers(company.tally_company, vouchers)
         except TallyError as e:
             raise WorkflowError(str(e), 503) from None
         done = outcome.ok and outcome.created == len(vouchers)
-        result = {**outcome.as_dict(), "company": company.tally_company, "vouchers": len(vouchers), "at": now_utc()}
+        result = {**outcome.as_dict(), "company": company.tally_company, "vouchers": len(vouchers),
+                  "ledgers": ledgers, "at": now_utc()}
         # post_failed is locked: re-posting could duplicate the vouchers Tally did accept; check Tally first.
         self.store.update_batch(batch_id, status="posted" if done else "post_failed", live_result=result)
         self.audit.append(f"ca:{reviewer}", "posted_to_live", {"batch_id": batch_id, **result})
         return self.batch_view(batch_id)
+
+    # ---- new ledgers: proposed → approved by the CA → created in the shadow, then the live company
+    def _new_view(self, nl: NewLedger) -> dict:
+        return {"id": nl.id, "company_id": nl.company_id, "name": nl.name, "group": nl.grp, "details": nl.details,
+                "status": nl.status, "source": nl.source, "proposed_by": nl.proposed_by, "reason": nl.reason,
+                "batch_id": nl.batch_id, "line_no": nl.line_no, "approved_by": nl.approved_by,
+                "approved_at": nl.approved_at, "shadow_result": nl.shadow_result, "live_result": nl.live_result,
+                "created_at": nl.created_at}
+
+    def _new_ledger(self, new_id: int) -> NewLedger:
+        try:
+            return self.store.get_new_ledger(new_id)
+        except NotFound:
+            raise WorkflowError(f"new ledger {new_id} not found", 404) from None
+
+    def _validate_new(self, company_id: int, name: str, group: str, details: dict | None,
+                      exclude_id: int | None = None) -> tuple[str, str, dict]:
+        """A new ledger must have a name no ledger or open proposal uses, one of Tally's groups, and valid details."""
+        name = clean_name(name)
+        if not name:
+            raise WorkflowError("the new ledger's name is empty")
+        ledgers = self.store.get_ledgers(company_id)
+        if key(name) in {key(led.name) for led in ledgers}:
+            raise WorkflowError(f"{name!r} is already in the ledger list; book the line to it instead")
+        for nl in self.store.list_new_ledgers(company_id, ["proposed", "approved"]):
+            if nl.id != exclude_id and key(nl.name) == key(name):
+                raise WorkflowError(f"{name!r} is already a new ledger ({nl.status}, id {nl.id})")
+        try:
+            return name, check_group(group, (led.group for led in ledgers)), clean_details(details)
+        except NewLedgerError as e:
+            raise WorkflowError(str(e)) from None
+
+    def _propose_from_model(self, company_id: int, batch_id: int, line_no: int, proposal: dict, reason: str) -> str:
+        """The model named a party that isn't in the list: reuse an open proposal for it, or open a new one."""
+        for nl in self.store.list_new_ledgers(company_id, ["proposed", "approved"]):
+            if key(nl.name) == key(proposal["name"]):
+                return nl.name
+        name, group, details = self._validate_new(company_id, proposal["name"], proposal["group"], {})
+        new_id = self.store.create_new_ledger(company_id, name, group, details, "proposed", "model",
+                                              getattr(self.llm, "model", None) or "model", reason, batch_id, line_no)
+        self.audit.append("ai", "new_ledger_proposed", {"id": new_id, "company_id": company_id, "name": name,
+                                                        "group": group, "batch_id": batch_id, "line_no": line_no,
+                                                        "reason": reason, "model": getattr(self.llm, "model", None)})
+        return name
+
+    def new_ledgers(self, company_id: int, status: str | None = None) -> list[dict]:
+        self._company(company_id)
+        return [self._new_view(nl) for nl in self.store.list_new_ledgers(company_id, [status] if status else None)]
+
+    def new_ledger(self, new_id: int) -> dict:
+        return self._new_view(self._new_ledger(new_id))
+
+    def propose_new_ledger(self, company_id: int, name: str, group: str, details: dict | None, proposed_by: str,
+                           reason: str = "") -> dict:
+        """Someone in the office proposes a ledger; a CA approves it before it is created anywhere."""
+        self._company(company_id)
+        proposed_by = clean_name(proposed_by)
+        if not proposed_by:
+            raise WorkflowError("who is proposing the ledger is required")
+        name, group, details = self._validate_new(company_id, name, group, details)
+        new_id = self.store.create_new_ledger(company_id, name, group, details, "proposed", "ca", proposed_by, reason)
+        self.audit.append(proposed_by, "new_ledger_proposed", {"id": new_id, "company_id": company_id,
+                                                              "name": name, "group": group, "details": details})
+        return self.new_ledger(new_id)
+
+    def approve_new_ledger(self, new_id: int, reviewer: str, name: str | None = None, group: str | None = None,
+                           details: dict | None = None) -> dict:
+        """The CA approves a proposal, optionally correcting its name, group or details first."""
+        nl = self._new_ledger(new_id)
+        reviewer = clean_name(reviewer)
+        if not reviewer:
+            raise WorkflowError("the approver's name is required")
+        if nl.status != "proposed":
+            raise WorkflowError(f"new ledger {new_id} is {nl.status}, not waiting for approval", 409)
+        new_name, new_group, new_details = self._validate_new(
+            nl.company_id, nl.name if name is None else name, nl.grp if group is None else group,
+            nl.details if details is None else details, exclude_id=nl.id)
+        if new_name != nl.name:
+            self.store.rename_line_ledger(nl.company_id, nl.name, new_name)
+        self.store.update_new_ledger(new_id, name=new_name, grp=new_group, details=new_details, status="approved",
+                                     approved_by=reviewer, approved_at=now_utc())
+        self.audit.append(f"ca:{reviewer}", "new_ledger_approved", {
+            "id": new_id, "proposed": {"name": nl.name, "group": nl.grp, "details": nl.details},
+            "approved": {"name": new_name, "group": new_group, "details": new_details}})
+        return self.new_ledger(new_id)
+
+    def reject_new_ledger(self, new_id: int, reviewer: str, reason: str = "") -> dict:
+        """The CA rejects a proposal: lines booked to it lose their ledger and need a decision again."""
+        nl = self._new_ledger(new_id)
+        reviewer = clean_name(reviewer)
+        if not reviewer:
+            raise WorkflowError("the reviewer's name is required")
+        if nl.status not in ("proposed", "approved"):
+            raise WorkflowError(f"new ledger {new_id} is {nl.status} and can't be rejected", 409)
+        if nl.shadow_result or nl.live_result:
+            raise WorkflowError(f"{nl.name!r} has already been sent to Tally; fix it there instead", 409)
+        cleared = self.store.rename_line_ledger(nl.company_id, nl.name, None)
+        self.store.update_new_ledger(new_id, status="rejected", reason=clean_name(reason) or nl.reason)
+        self.audit.append(f"ca:{reviewer}", "new_ledger_rejected", {"id": new_id, "name": nl.name,
+                                                                       "lines_cleared": cleared, "reason": reason})
+        return self.new_ledger(new_id)
+
+    def line_new_ledger(self, batch_id: int, line_no: int, name: str, group: str, details: dict | None,
+                        reviewer: str, note: str = "") -> dict:
+        """The CA creates a ledger while reviewing a line: approved at once, and the line is booked to it."""
+        batch = self._batch(batch_id)
+        if batch.status in LOCKED:
+            raise WorkflowError(f"batch {batch_id} is {batch.status} and can't be changed", 409)
+        reviewer = clean_name(reviewer)
+        if not reviewer:
+            raise WorkflowError("the reviewer's name is required")
+        try:
+            self.store.get_line(batch_id, line_no)
+        except NotFound:
+            raise WorkflowError(f"line {line_no} not found in batch {batch_id}", 404) from None
+        name, group, details = self._validate_new(batch.company_id, name, group, details)
+        new_id = self.store.create_new_ledger(batch.company_id, name, group, details, "approved", "ca", reviewer,
+                                              note, batch_id, line_no, approved_by=reviewer)
+        self.audit.append(f"ca:{reviewer}", "new_ledger_approved", {"id": new_id, "name": name, "group": group,
+                                                                       "details": details, "batch_id": batch_id,
+                                                                       "line_no": line_no})
+        return {**self.review_line(batch_id, line_no, name, reviewer, note), "new_ledger": self.new_ledger(new_id)}
+
+    def _create_in_tally(self, batch: Batch, tally_company: str, field: str, actor: str) -> list[dict]:
+        """Create the batch's approved new ledgers in one Tally company, before its vouchers. A ledger that is
+        already there under the same group is fine; under another group it is never overwritten (guards, 2026-11-14)."""
+        names = {ln.ledger for ln in self.store.get_lines(batch.id)}
+        todo = [nl for nl in self.store.list_new_ledgers(batch.company_id, ["approved"]) if nl.name in names]
+        if not todo:
+            return []
+        in_tally = {key(led.name): led for led in self.tally.fetch_ledgers(tally_company)}
+        books_from = None
+        results = []
+        for nl in todo:
+            have = in_tally.get(key(nl.name))
+            if have is not None:
+                ok = key(have.group) == key(nl.grp)
+                result = {"name": nl.name, "ok": ok, "created": 0, "already_there": True,
+                          "problem": "" if ok else f"ledger {nl.name!r} already exists in {tally_company!r} under "
+                                                    f"{have.group!r}, not {nl.grp!r}; it was left as it is"}
+            else:
+                books_from = books_from or self.tally.books_from(tally_company)
+                outcome = self.tally.import_masters(tally_company, to_tally_xml(nl.name, nl.grp, nl.details, books_from))
+                ok = outcome.ok and outcome.created == 1
+                problem = "; ".join(outcome.line_errors) or ("" if ok else "Tally didn't create it and gave no reason")
+                result = {"name": nl.name, "ok": ok, "created": outcome.created, "already_there": False,
+                          "problem": f"ledger {nl.name!r}: {problem}" if problem else ""}
+            result.update(company=tally_company, at=now_utc())
+            self.store.update_new_ledger(nl.id, **{field: result})
+            if ok and field == "live_result":
+                self.store.update_new_ledger(nl.id, status="created")
+                self.store.add_ledger(batch.company_id, nl.ledger)
+            self.audit.append(actor, "ledger_created" if ok else "ledger_not_created",
+                              {"new_ledger_id": nl.id, "batch_id": batch.id, **result})
+            results.append(result)
+        return results
 
     # ---- teaching
     def rules(self, company_id: int) -> list[dict]:

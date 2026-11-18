@@ -15,6 +15,20 @@ CORS allows `http://localhost:<any port>`, `http://127.0.0.1:<any port>` and Tau
    the same pattern is mapped by rule next time (`source: "rule"`).
 4. **Checks.** `checks` in the batch view (or `GET /batches/{id}/checks`): `error` blocks everything, `review` blocks approval,
    `warning` is information only.
+4b. **New ledgers.** A line can need a ledger that isn't in the list yet. The model may propose one (`new_ledger.status:
+   "proposed"` on the line; the name must appear in the line's narration, the group must be one of Tally's), or the CA
+   creates one while reviewing: `POST /batches/{id}/lines/{line_no}/new-ledger`. A proposal blocks posting until the CA
+   approves it (`POST /new-ledgers/{id}/approve`, optionally correcting name, group or details) or rejects it
+   (`POST /new-ledgers/{id}/reject`, which clears the lines booked to it). Approved ledgers are created in Tally
+   **before** the vouchers: in the shadow company at step 5, in the live company at step 7, and then they join the
+   client's ledger list. A ledger already in Tally under another group is never overwritten: the post stops and says so.
+4c. **Voucher numbers.** Each client has `voucher_numbering` (`GET /voucher-numbering` lists the choices). `next_free`
+   (built, the default): at step 5 the backend reads each voucher type's numbering in Tally; for Manual types each
+   voucher gets the next number after the highest plain number used in the real books and the copy, shown as
+   `voucher_number` on the line before approval and kept for step 7. Automatic types are numbered by Tally
+   (`voucher_number: null`). `batch_pattern` (built 2026-11-17): each voucher of a Manual type gets `EL/<batch>/<line>`, e.g. `EL/12/3`; step 5 stops with `409` if one of them is already used in either company. Step 5 stops with
+   `409` if the copy numbers vouchers differently from the real books (method or "prevent duplicates"); step 7 stops
+   with `409` if one of the numbers was used in the real books meanwhile. Nothing is written in either case.
 5. **Test in the shadow company.** `POST /batches/{id}/post-shadow` posts to the copy of the books and returns Tally's result
    (`shadow_result`). Status becomes `shadow_posted` only if Tally accepted every voucher.
 6. **Approve.** `POST /batches/{id}/approve` with the CA's name.
@@ -30,6 +44,8 @@ before doing anything else). Changing a line after the shadow post moves the bat
 | GET | `/companies` | | list of companies |
 | POST | `/companies` | `{name, tally_company?, shadow_company?}` | company (shadow defaults to `"<name> (Shadow)"`) |
 | GET | `/companies/{id}` | | company |
+| GET | `/voucher-numbering` | | `[{choice, label, available}]` |
+| PUT | `/companies/{id}/voucher-numbering` | `{voucher_numbering, reviewer}` | company |
 | GET | `/companies/{id}/ledgers` | | `[{name, group, is_cash_or_bank}]` |
 | PUT | `/companies/{id}/ledgers` | `{ledgers: [{name, group}]}` | `{company_id, count}` (replaces the list) |
 | POST | `/companies/{id}/ledgers/upload` | multipart `file` (.csv/.xlsx: `ledger,group`) | `{company_id, count}` |
@@ -38,7 +54,13 @@ before doing anything else). Changing a line after the shadow post moves the bat
 | POST | `/companies/{id}/batches` | multipart `file`, `bank_ledger` | batch view (status `mapping`) |
 | GET | `/batches/{id}` | | batch view |
 | POST | `/batches/{id}/map` | | re-run mapping for lines still unmapped (e.g. after Ollama was down) |
-| PATCH | `/batches/{id}/lines/{line_no}` | `{ledger, reviewer, note?}` | `{line, rule}` |
+| PATCH | `/batches/{id}/lines/{line_no}` | `{ledger, reviewer, note?}` | `{line, rule, also_mapped}` (`also_mapped`: other unreviewed lines with the same pattern, mapped at once by this decision) |
+| POST | `/batches/{id}/lines/{line_no}/new-ledger` | `{name, group, details?, reviewer, note?}` | `{line, rule, new_ledger}` (approved at once) |
+| GET | `/companies/{id}/new-ledgers?status=` | | `[new ledger]` (`proposed`, `approved`, `created`, `rejected`) |
+| POST | `/companies/{id}/new-ledgers` | `{name, group, details?, proposed_by, reason?}` | new ledger (`proposed`) |
+| GET | `/new-ledgers/{id}` | | new ledger |
+| POST | `/new-ledgers/{id}/approve` | `{reviewer, name?, group?, details?}` | new ledger (`approved`) |
+| POST | `/new-ledgers/{id}/reject` | `{reviewer, reason?}` | new ledger (`rejected`) |
 | GET | `/batches/{id}/checks` | | `[check]` |
 | GET | `/batches/{id}/tally.xml?target=shadow\|live` | | the exact Tally XML (preview / download) |
 | POST | `/batches/{id}/post-shadow` | | batch view |
@@ -52,28 +74,67 @@ before doing anything else). Changing a line after the shadow post moves the bat
 | GET | `/audit?limit=&offset=` | | audit entries |
 | GET | `/audit/verify` | | `{ok, problems}` (hash chain intact?) |
 
+## Jobs: the model works a Tally import sheet (no one in between)
+1. `POST /companies/{id}/jobs` (multipart `file`, a Tally import `.xlsx`). The answer comes at once with
+   `status: "running"`; poll `GET /jobs/{id}`. The local model reads the sheet and calls typed Tally tools; every
+   entry goes to the **copy** company only, behind the guards (dates and names must be in the sheet, Tally's groups
+   only, nothing overwritten, no repeated voucher numbers, educational-mode dates left out). Every tool call is in
+   the audit log. Status becomes `copy_posted` (or `failed`).
+2. The CA reviews `items` (what reached the copy), `held_for_ca` and `left_out`, and checks the copy in Tally.
+3. `POST /jobs/{id}/approve` `{reviewer}`, then `POST /jobs/{id}/post-live` `{reviewer, confirm: true}`: the same
+   entries go to the real books, checked against the real books first. An item is `held` (never sent) if its
+   ledger is there under another group or opening balance, if a voucher's number is taken there, or if a voucher
+   uses a ledger that is missing or grouped differently there than in the copy. Status: `posted`, or
+   `post_failed` (locked) if Tally refused something.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/companies/{id}/jobs` | multipart `file` | job view (`running`) |
+| GET | `/companies/{id}/jobs` | | `[{id, status, source_file, created_at}]` |
+| GET | `/jobs/{id}` | | job view: `summary`, `items`, `held_for_ca`, `left_out`, `model_answer`, `live_result` |
+| POST | `/jobs/{id}/approve` | `{reviewer}` | job view |
+| POST | `/jobs/{id}/post-live` | `{reviewer, confirm: true}` | job view |
+
+From the command line: `.\scripts
+un-job.ps1 -File <sheet.xlsx>` (starts the Codespace model, runs the job,
+stops the Codespace), then `python -m ca_ai job approve <id> --by "<CA>"` and `job post-live <id> --by "<CA>" --confirm`.
+
 ## Batch view (shape)
 ```json
 {
   "id": 1, "company_id": 1, "status": "proposed", "bank_ledger": "HDFC Bank", "source_file": "oct.csv",
   "created_at": "2026-11-05T12:00:00+00:00", "approved_by": null, "approved_at": null,
   "shadow_result": null, "live_result": null,
-  "summary": {"lines": 4, "pending": 0, "by_rule": 1, "by_model": 3, "without_ledger": 1, "reviewed": 0,
+  "summary": {"lines": 4, "pending": 0, "by_rule": 1, "by_name": 0, "by_model": 3, "without_ledger": 1, "reviewed": 0,
               "errors": 1, "to_review": 3, "warnings": 0},
   "lines": [{
     "line_no": 1, "date": "2026-10-01", "narration": "UPI-STATE POWER-ELEC BILL", "reference": "",
     "drcr": "Dr", "debit": "4320.00", "credit": "0.00", "amount": "4320.00", "balance": "195680.00",
     "ledger": "Electricity Charges", "proposed_ledger": "Electricity Charges", "source": "model",
     "needs_review": true, "reason": "electricity bill paid by UPI", "reviewed_by": null, "reviewed_at": null,
-    "voucher_type": "Payment"
+    "voucher_type": "Payment", "voucher_number": "106", "new_ledger": null
   }],
   "checks": [{"code": "unmapped", "severity": "error", "message": "no ledger: the model asked for a CA decision", "line_no": 4}]
 }
 ```
 - Money is always a **string** with two decimals (exact; never parse it as a float). Format it in the UI with Indian grouping.
-- `source`: `rule` (learned from the CA, no review needed), `model` (always review), `none` (the model was unavailable),
+- `source`: `rule` (learned from the CA, no review needed), `name` (code found a ledger the line names; review), `model` (always review), `none` (the model was unavailable),
   `pending` (not mapped yet).
 - `shadow_result` / `live_result`: `{created, altered, errors, line_errors, ok, company, vouchers, at}` plus `verified` for the shadow post.
+
+## New ledger (shape)
+```json
+{"id": 1, "company_id": 1, "name": "Rajesh Traders", "group": "Sundry Creditors",
+ "details": {"gstin": "27AAPFU0939F1ZV", "address": ["12 MG Road", "Pune"]},
+ "status": "approved", "source": "model", "proposed_by": "ministral-3:8b", "reason": "payment to a supplier",
+ "batch_id": 1, "line_no": 2, "approved_by": "CA Mehta", "approved_at": "...",
+ "shadow_result": {"ok": true, "created": 1, "already_there": false, "company": "... (Shadow)"}, "live_result": null}
+```
+- `details` keys: `gstin` (checked), `gst_registration_type`, `pan`, `address` (list of lines), `state`, `country`,
+  `pincode`, `bank_holder`, `bank_account`, `bank_ifsc`, `bank_name`, `bank_branch`.
+- In the batch view: each line has `new_ledger: {id, status, group}` or `null`; the batch has `new_ledgers` (those its
+  lines use) and `summary.new_ledgers_pending`. `shadow_result` and `live_result` gain `ledgers`: one result per ledger.
+- Check code `new_ledger_pending` (error): a line uses a proposal the CA hasn't approved.
 
 ## Errors
 Every error is `{"detail": "...", "problems": ["..."]}`. `problems` lists what to fix, e.g. `"line 4: no ledger: ..."`.

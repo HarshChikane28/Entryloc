@@ -4,6 +4,8 @@ Interactive docs: http://127.0.0.1:8765/docs · contract: docs/API.md
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import BackgroundTasks, FastAPI, File, Form, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -23,6 +25,11 @@ class CompanyIn(BaseModel):
     name: str
     tally_company: str | None = Field(None, description="Company name in Tally (default: same as name)")
     shadow_company: str | None = Field(None, description="Shadow copy in Tally (default: '<tally_company> (Shadow)')")
+
+
+class NumberingIn(BaseModel):
+    voucher_numbering: str = Field(..., description="next_free or batch_pattern (both built)")
+    reviewer: str
 
 
 class LedgerIn(BaseModel):
@@ -55,12 +62,44 @@ class ForgetRuleIn(BaseModel):
     reviewer: str
 
 
+class NewLedgerIn(BaseModel):
+    name: str
+    group: str = Field(..., description="One of Tally's groups, e.g. Sundry Creditors")
+    details: dict = Field(default_factory=dict, description="Optional: gstin, gst_registration_type, pan, address "
+                          "(list of lines), state, country, pincode, bank_holder, bank_account, bank_ifsc, bank_name, bank_branch")
+    proposed_by: str
+    reason: str = ""
+
+
+class LineNewLedgerIn(BaseModel):
+    name: str
+    group: str
+    details: dict = Field(default_factory=dict)
+    reviewer: str
+    note: str = ""
+
+
+class ApproveNewLedgerIn(BaseModel):
+    reviewer: str
+    name: str | None = Field(None, description="Correct the proposed name")
+    group: str | None = Field(None, description="Correct the proposed group")
+    details: dict | None = Field(None, description="Replace the proposed details")
+
+
+class RejectNewLedgerIn(BaseModel):
+    reviewer: str
+    reason: str = ""
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
 
-def create_app(service: Service | None = None) -> FastAPI:
+def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     svc = service or Service.from_settings(Settings.from_env())
+    from .jobs import Jobs
+
+    job_runner = jobs or Jobs(svc)
     app = FastAPI(title="CA AI backend", version=__version__,
                   description="Local-only API: the model decides, code acts, the shadow company checks, the CA approves.")
     app.add_middleware(CORSMiddleware, allow_origin_regex=LOCAL_ORIGINS, allow_methods=["*"], allow_headers=["*"])
@@ -85,6 +124,15 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.get("/companies/{company_id}")
     def get_company(company_id: int):
         return svc.company(company_id)
+
+    @app.put("/companies/{company_id}/voucher-numbering")
+    def set_voucher_numbering(company_id: int, body: NumberingIn):
+        return svc.set_voucher_numbering(company_id, body.voucher_numbering, body.reviewer)
+
+    @app.get("/voucher-numbering")
+    def numbering_choices():
+        from .numbering import BUILT, CHOICES
+        return [{"choice": k, "label": v, "available": k in BUILT} for k, v in CHOICES.items()]
 
     @app.get("/companies/{company_id}/ledgers")
     def get_ledgers(company_id: int):
@@ -130,6 +178,65 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.patch("/batches/{batch_id}/lines/{line_no}")
     def review_line(batch_id: int, line_no: int, body: ReviewIn):
         return svc.review_line(batch_id, line_no, body.ledger, body.reviewer, body.note)
+
+    @app.post("/batches/{batch_id}/lines/{line_no}/new-ledger", status_code=201)
+    def line_new_ledger(batch_id: int, line_no: int, body: LineNewLedgerIn):
+        return svc.line_new_ledger(batch_id, line_no, body.name, body.group, body.details, body.reviewer, body.note)
+
+    # ---- jobs: the model works a Tally import sheet into the copy company; the CA approves; the same entries go live
+    @app.post("/companies/{company_id}/jobs", status_code=201)
+    def start_job(company_id: int, background: BackgroundTasks, file: UploadFile = File(...)):
+        name = Path(file.filename or "sheet.xlsx").name
+        uploads = svc.settings.data_dir / "uploads"
+        uploads.mkdir(parents=True, exist_ok=True)
+        job_id = job_runner.start(company_id, uploads / name)
+        saved = uploads / f"job{job_id}-{name}"
+        saved.write_bytes(file.file.read())
+        background.add_task(_run_job, job_id, saved)  # the model takes minutes; poll GET /jobs/{id}
+        return job_runner.view(job_id)
+
+    def _run_job(job_id, saved):
+        try:
+            job_runner.run(job_id, saved)
+        except Exception:  # recorded on the job (status failed) and in the audit log
+            pass
+
+    @app.get("/companies/{company_id}/jobs")
+    def list_jobs(company_id: int):
+        return job_runner.list(company_id)
+
+    @app.get("/jobs/{job_id}")
+    def get_job(job_id: int):
+        return job_runner.view(job_id)
+
+    @app.post("/jobs/{job_id}/approve")
+    def approve_job(job_id: int, body: ApproveIn):
+        return job_runner.approve(job_id, body.reviewer)
+
+    @app.post("/jobs/{job_id}/post-live")
+    def post_job_live(job_id: int, body: PostLiveIn):
+        return job_runner.post_live(job_id, body.reviewer, body.confirm)
+
+    # ---- new ledgers: proposed → approved → created in Tally when the batch is posted
+    @app.get("/companies/{company_id}/new-ledgers")
+    def list_new_ledgers(company_id: int, status: str | None = Query(None, pattern="^(proposed|approved|created|rejected)$")):
+        return svc.new_ledgers(company_id, status)
+
+    @app.post("/companies/{company_id}/new-ledgers", status_code=201)
+    def propose_new_ledger(company_id: int, body: NewLedgerIn):
+        return svc.propose_new_ledger(company_id, body.name, body.group, body.details, body.proposed_by, body.reason)
+
+    @app.get("/new-ledgers/{new_id}")
+    def get_new_ledger(new_id: int):
+        return svc.new_ledger(new_id)
+
+    @app.post("/new-ledgers/{new_id}/approve")
+    def approve_new_ledger(new_id: int, body: ApproveNewLedgerIn):
+        return svc.approve_new_ledger(new_id, body.reviewer, body.name, body.group, body.details)
+
+    @app.post("/new-ledgers/{new_id}/reject")
+    def reject_new_ledger(new_id: int, body: RejectNewLedgerIn):
+        return svc.reject_new_ledger(new_id, body.reviewer, body.reason)
 
     @app.get("/batches/{batch_id}/checks")
     def get_checks(batch_id: int):

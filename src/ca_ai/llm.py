@@ -51,8 +51,10 @@ class LLM(Protocol):
 
 
 class OllamaLLM:
-    def __init__(self, base_url: str, model: str, timeout: float = 900, seed: int | None = None):
+    def __init__(self, base_url: str, model: str, timeout: float = 900, seed: int | None = None,
+                 num_ctx: int | None = None):
         self.base_url = require_loopback(base_url)
+        self.num_ctx = num_ctx  # None keeps COMMON_OPTIONS' 8192
         self.model = model
         self.timeout = timeout
         self.seed = seed
@@ -72,6 +74,8 @@ class OllamaLLM:
     def chat(self, messages: list[dict], *, schema: dict | None = None, tools: list[dict] | None = None,
              max_tokens: int = 512) -> ChatReply:
         options = {**COMMON_OPTIONS, **self.profile.options, "num_predict": max_tokens}
+        if self.num_ctx:
+            options["num_ctx"] = self.num_ctx
         if self.seed is not None:
             options["seed"] = self.seed
         payload: dict = {"model": self.model, "messages": messages, "stream": False, "options": options}

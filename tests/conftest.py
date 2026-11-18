@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -78,6 +79,12 @@ LEDGER_EXPORT = ("<ENVELOPE><BODY><DATA><COLLECTION>"
                  "</COLLECTION></DATA></BODY></ENVELOPE>")
 
 
+COMPANY_EXPORT = ("<ENVELOPE><BODY><DATA><COLLECTION>"
+                  '<COMPANY NAME="Example Traders Pvt Ltd"><BOOKSFROM>20230401</BOOKSFROM></COMPANY>'
+                  '<COMPANY NAME="Example Traders Pvt Ltd (Shadow)"><BOOKSFROM>20230401</BOOKSFROM></COMPANY>'
+                  "</COLLECTION></DATA></BODY></ENVELOPE>")
+
+
 class _FakeTallyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._send("<RESPONSE>TallyPrime Server is Running</RESPONSE>")
@@ -85,12 +92,38 @@ class _FakeTallyHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8")
         self.server.requests.append(body)
-        if "<TALLYREQUEST>Import Data</TALLYREQUEST>" in body:
+        company = (re.search(r"<SVCURRENTCOMPANY>(.*?)</SVCURRENTCOMPANY>", body) or [None, ""])[1]
+        if "<TYPE>VoucherType</TYPE>" in body:  # numbering settings: Manual + prevent duplicates, unless changed
+            settings = self.server.voucher_settings.get(company, {})
+            xml = "<ENVELOPE><BODY><DATA><COLLECTION>" + "".join(
+                f'<VOUCHERTYPE NAME="{vt}"><VOUCHERNUMBERSERIES.LIST><NAME>Default</NAME>'
+                f"<NUMBERINGMETHOD>{settings.get(vt, ('Manual', 'Yes'))[0]}</NUMBERINGMETHOD>"
+                f"<PREVENTDUPLICATES>{settings.get(vt, ('Manual', 'Yes'))[1]}</PREVENTDUPLICATES>"
+                "</VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE>" for vt in ("Payment", "Receipt", "Contra", "Journal")
+            ) + "</COLLECTION></DATA></BODY></ENVELOPE>"
+        elif "<REPORTNAME>Voucher Register</REPORTNAME>" in body:  # numbers already used
+            vt = re.search(r"<VOUCHERTYPENAME>(.*?)</VOUCHERTYPENAME>", body)[1]
+            used = self.server.voucher_numbers.get(company, {}).get(vt, [])
+            xml = "<ENVELOPE>" + "".join(f"<VOUCHER><VOUCHERTYPENAME>{vt}</VOUCHERTYPENAME>"
+                                          f"<VOUCHERNUMBER>{n}</VOUCHERNUMBER></VOUCHER>" for n in used) + "</ENVELOPE>"
+        elif "<REPORTNAME>All Masters</REPORTNAME>" in body:  # ledger creation
+            if "Refused Ledger" in body:
+                xml = IMPORT_RESULT.format(created=0, errors=1,
+                                           extra="<LINEERROR>Could not set &apos;GSTIN&apos;</LINEERROR>")
+            else:
+                xml = IMPORT_RESULT.format(created=body.count("<LEDGER "), errors=0, extra="")
+        elif "<TYPE>Company</TYPE>" in body:
+            xml = COMPANY_EXPORT
+        elif "<TALLYREQUEST>Import Data</TALLYREQUEST>" in body:
             if "Missing Ledger" in body:
                 xml = IMPORT_RESULT.format(created=0, errors=1,
                                            extra="<LINEERROR>Ledger &apos;Missing Ledger&apos; does not exist!</LINEERROR>")
             else:
                 xml = IMPORT_RESULT.format(created=body.count("<VOUCHER "), errors=0, extra="")
+        elif company in self.server.ledger_exports:  # a company-specific ledger list
+            xml = "<ENVELOPE><BODY><DATA><COLLECTION>" + "".join(
+                f'<LEDGER NAME="{name}"><PARENT>{group}</PARENT></LEDGER>'
+                for name, group in self.server.ledger_exports[company]) + "</COLLECTION></DATA></BODY></ENVELOPE>"
         else:
             xml = LEDGER_EXPORT
         self._send(xml)
@@ -111,6 +144,9 @@ class _FakeTallyHandler(BaseHTTPRequestHandler):
 def fake_tally():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeTallyHandler)
     server.requests = []
+    server.voucher_settings = {}  # {company: {voucher type: (method, prevent duplicates)}}
+    server.voucher_numbers = {}   # {company: {voucher type: [numbers already used]}}
+    server.ledger_exports = {}   # {company: [(ledger, group)]}; others get LEDGER_EXPORT
     server.url = f"http://127.0.0.1:{server.server_address[1]}"
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

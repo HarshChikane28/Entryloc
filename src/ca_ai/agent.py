@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 from .audit import AuditLog
 from .llm import LLM
 
-Effect = Literal["read", "compute", "propose"]
+Effect = Literal["read", "compute", "propose", "sandbox"]  # sandbox: writes only to a test or shadow company
 
 AGENT_SYSTEM = (
     "You are an assistant in an Indian chartered accountant's office.\n"
@@ -31,6 +31,19 @@ AGENT_SYSTEM = (
     "- Tools that change records only create proposals; a CA approves them.\n"
     "- Answer in one or two short sentences that state the amounts."
 )
+
+
+def _inline_refs(node: Any, defs: dict) -> Any:
+    """Replace Pydantic's $ref links with the definitions they point to. Ollama passes only plain schema keys
+    to the model, so a nested argument (a list of voucher entries, say) must be spelled out in place."""
+    if isinstance(node, dict):
+        if "$ref" in node:
+            target = defs[node["$ref"].rsplit("/", 1)[-1]]
+            return _inline_refs({**target, **{k: v for k, v in node.items() if k != "$ref"}}, defs)
+        return {k: _inline_refs(v, defs) for k, v in node.items() if k != "$defs"}
+    if isinstance(node, list):
+        return [_inline_refs(v, defs) for v in node]
+    return node
 
 
 def _clean_schema(node: Any, in_properties: bool = False) -> Any:
@@ -56,7 +69,8 @@ class Tool:
     def schema(self) -> dict:
         return {"type": "function", "function": {
             "name": self.name, "description": self.description,
-            "parameters": _clean_schema(self.args_model.model_json_schema())}}
+            "parameters": _clean_schema(_inline_refs(schema := self.args_model.model_json_schema(),
+                                                      schema.get("$defs", {})))}}
 
 
 class ToolRegistry:
@@ -156,7 +170,10 @@ class AgentResult:
 
 class Agent:
     def __init__(self, llm: LLM, registry: ToolRegistry, audit: AuditLog | None = None,
-                 examples: Sequence[ToolExample] = (), max_rounds: int = 6):
+                 examples: Sequence[ToolExample] = (), max_rounds: int = 6, system: str | None = None,
+                 max_tokens: int = 600):
+        self.system = system or AGENT_SYSTEM
+        self.max_tokens = max_tokens
         self.llm = llm
         self.registry = registry
         self.audit = audit
@@ -170,8 +187,8 @@ class Agent:
     def system_prompt(self, task: str) -> str:
         shown = pick_examples(self.examples, task)
         if not shown:
-            return AGENT_SYSTEM
-        return f"{AGENT_SYSTEM}\n\nWorked examples of good tool use:\n\n{render_examples(shown)}"
+            return self.system
+        return f"{self.system}\n\nWorked examples of good tool use:\n\n{render_examples(shown)}"
 
     def run(self, task: str, context: str = "") -> AgentResult:
         messages: list[dict] = [
@@ -181,7 +198,7 @@ class Agent:
         steps: list[AgentStep] = []
         proposals: list[dict] = []
         for _ in range(self.max_rounds):
-            reply = self.llm.chat(messages, tools=self.registry.schemas(), max_tokens=600)
+            reply = self.llm.chat(messages, tools=self.registry.schemas(), max_tokens=self.max_tokens)
             if not reply.tool_calls:
                 answer = reply.content.strip()
                 self._log("agent_answer", {"task": task, "answer": answer, "tool_calls": len(steps)})
