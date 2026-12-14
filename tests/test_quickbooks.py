@@ -234,3 +234,66 @@ def test_paste_sign_in_with_intuits_quick_start_redirect(tmp_path):
         qb.connect_by_paste(oauth, lambda p: f"{qb.INTUIT_PLAYGROUND_REDIRECT}?code=c&state=old&realmId=1", browser)
     with pytest.raises(qb.QuickBooksError, match="isn't the app's redirect"):
         qb.connect_by_paste(oauth, lambda p: "https://example.com/?code=c", browser)
+
+
+# ---------- VAT (UK and other non-US companies), added 2026-12-14 ----------
+
+UK_ACCOUNTS = {
+    "Current": {"id": "1", "full_name": "Current", "type": "Bank", "active": True},
+    "Stationery": {"id": "2", "full_name": "Stationery", "type": "Expense", "active": True},
+    "Sales": {"id": "3", "full_name": "Sales", "type": "Income", "active": True},
+}
+P = Decimal
+UK_CODES = {  # shaped like QuickBooksClient.vat_codes() on Intuit's UK sandbox company
+    "20.0% S": {"id": "3", "sales": [{"id": "4", "name": "SS-20.0", "percent": P("20")}],
+                "purchase": [{"id": "3", "name": "SP-20.0", "percent": P("20")}]},
+    "0.0% Z": {"id": "10", "sales": [{"id": "17", "name": "ZS", "percent": P("0")}],
+               "purchase": [{"id": "16", "name": "ZP", "percent": P("0")}]},
+    "20.0% ECG": {"id": "7", "sales": [], "purchase": [{"id": "6", "name": "ECSP-20.0", "percent": P("20")},
+                                                       {"id": "12", "name": "ECPGS-20.0", "percent": P("-20")}]},
+}
+
+
+def test_vat_purchase_net_line_plus_vat_balances_against_gross_bank():
+    v = Voucher("Journal", date(2026, 12, 14), "Paper", [Entry("Stationery", P("100.00")),
+                                                         Entry("Current", P("-120.00"))], number="EL-1")
+    p = qb.journal_entry_payload(v, UK_ACCOUNTS, vat={"Stationery": "20.0% S"}, vat_codes=UK_CODES)
+    d = p["Line"][0]["JournalEntryLineDetail"]
+    assert d["TaxCodeRef"] == {"value": "3"} and d["TaxApplicableOn"] == "Purchase" and d["TaxAmount"] == 20.0
+    assert "TaxCodeRef" not in p["Line"][1]["JournalEntryLineDetail"]
+    tl = p["TxnTaxDetail"]["TaxLine"][0]
+    assert tl["Amount"] == 20.0 and tl["TaxLineDetail"]["TaxRateRef"] == {"value": "3"}
+    assert tl["TaxLineDetail"]["NetAmountTaxable"] == 100.0 and p["TxnTaxDetail"]["TotalTax"] == 20.0
+    assert qb.same_lines(p, p) and qb.total_vat(p) == "20.00"
+
+
+def test_vat_sale_uses_the_sales_rate_and_rounds_to_the_penny():
+    v = Voucher("Journal", date(2026, 12, 14), "Sale", [Entry("Current", P("40.20")), Entry("Sales", P("-33.50"))])
+    p = qb.journal_entry_payload(v, UK_ACCOUNTS, vat={"Sales": "20.0% S"}, vat_codes=UK_CODES)
+    d = p["Line"][1]["JournalEntryLineDetail"]
+    assert d["TaxApplicableOn"] == "Sales" and d["TaxAmount"] == 6.70
+    assert p["TxnTaxDetail"]["TaxLine"][0]["TaxLineDetail"]["TaxRateRef"] == {"value": "4"}
+    assert p["TxnTaxDetail"]["TaxLine"][0]["Amount"] == -6.70 and p["TxnTaxDetail"]["TotalTax"] == -6.70
+
+
+def test_vat_problems_are_reported_together():
+    v = Voucher("Journal", date(2026, 12, 14), "x", [Entry("Stationery", P("100")), Entry("Current", P("-100"))])
+    with pytest.raises(qb.QuickBooksError) as e:  # VAT counted: 100 + 20 against 100
+        qb.journal_entry_payload(v, UK_ACCOUNTS, vat={"Stationery": "20.0% S"}, vat_codes=UK_CODES)
+    assert e.value.problems == ["debits and credits don't balance once VAT of 20.00 is counted"]
+    with pytest.raises(qb.QuickBooksError) as e:
+        qb.journal_entry_payload(v, UK_ACCOUNTS, vat={"Stationery": "20.0% ECG", "Rent": "20.0% S"},
+                                 vat_codes=UK_CODES)
+    assert any("isn't on this entry" in x for x in e.value.problems)
+    assert any("2 purchase rates" in x for x in e.value.problems)
+    assert not any("balance" in x for x in e.value.problems)
+    with pytest.raises(qb.QuickBooksError) as e:  # a US company has no VAT codes
+        qb.journal_entry_payload(v, UK_ACCOUNTS, vat={"Stationery": "20.0% S"}, vat_codes={})
+    assert e.value.problems == ["no VAT code '20.0% S' in QuickBooks (this company has no VAT codes)"]
+
+
+def test_no_vat_keeps_the_old_payload_exactly():
+    v = Voucher("Journal", date(2026, 12, 14), "x", [Entry("Stationery", P("5")), Entry("Current", P("-5"))])
+    p = qb.journal_entry_payload(v, UK_ACCOUNTS)
+    assert "TxnTaxDetail" not in p and "GlobalTaxCalculation" not in p
+    assert all("TaxCodeRef" not in ln["JournalEntryLineDetail"] for ln in p["Line"])
