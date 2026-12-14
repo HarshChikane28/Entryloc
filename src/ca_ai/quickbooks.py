@@ -31,7 +31,7 @@ import urllib.request
 import uuid
 import webbrowser
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Callable, Sequence
@@ -378,6 +378,23 @@ class QuickBooksClient:
         return {"id": a["Id"], "name": a["Name"], "full_name": a.get("FullyQualifiedName", a["Name"]),
                 "type": a["AccountType"], "sub_type": a.get("AccountSubType"), "active": True, "already_there": False}
 
+    def vat_codes(self) -> dict[str, dict]:
+        """VAT/GST codes (non-US companies): {code name: {"id", "sales": [rate], "purchase": [rate]}}, where a rate is
+        {"id", "name", "percent"}. A US company returns {} (its sales tax isn't used on journal entries)."""
+        country = self._call("GET", f"companyinfo/{self.realm_id}").get("CompanyInfo", {}).get("Country", "")
+        if country.upper() in ("US", "USA"):
+            return {}
+        rates = {r["Id"]: {"id": r["Id"], "name": r.get("Name", ""), "percent": Decimal(str(r.get("RateValue", 0)))}
+                 for r in self.query("TaxRate")}
+        out = {}
+        for t in self.query("TaxCode", "Active = true"):
+            sides = {}
+            for side, key in (("sales", "SalesTaxRateList"), ("purchase", "PurchaseTaxRateList")):
+                details = (t.get(key) or {}).get("TaxRateDetail", [])
+                sides[side] = [rates[d["TaxRateRef"]["value"]] for d in details if d["TaxRateRef"]["value"] in rates]
+            out[t["Name"]] = {"id": t["Id"], **sides}
+        return out
+
     def journal_entries_numbered(self, doc_number: str) -> list[dict]:
         safe = doc_number.replace("\\", "\\\\").replace("'", "\\'")
         return self.query("JournalEntry", f"DocNumber = '{safe}'")
@@ -394,15 +411,32 @@ class QuickBooksClient:
 
 # ---------- Entryloc voucher → QuickBooks journal entry ----------
 
+def _money(x: Decimal) -> Decimal:
+    return x.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def journal_entry_payload(voucher: Voucher, accounts_by_name: dict[str, dict],
-                          parties: dict[str, dict] | None = None) -> dict:
+                          parties: dict[str, dict] | None = None, vat: dict[str, str] | None = None,
+                          vat_codes: dict[str, dict] | None = None) -> dict:
     """One journal line per Entryloc entry: positive amount = Debit, negative = Credit. Checks everything first and
     raises with every problem at once. `parties` maps a ledger name to {"type": "Customer"|"Vendor", "id": ...} for
-    Accounts Receivable/Payable lines."""
-    parties = parties or {}
+    Accounts Receivable/Payable lines.
+
+    VAT (UK and other non-US companies): `vat` maps a ledger name to a VAT code name from `vat_codes`
+    (QuickBooksClient.vat_codes()). That line's amount is the NET amount; a debit line is a purchase, a credit line a
+    sale. Entryloc works out the VAT (rounded to the penny per line) and QuickBooks posts it to its VAT control account
+    itself, so the voucher must balance once the VAT is counted (the bank or party line carries the gross amount).
+    In the VAT summary (TxnTaxDetail) a positive amount debits VAT and a negative one credits it (checked on Intuit's
+    UK sandbox, 2026-12-14); each line's own TaxAmount stays positive.
+    Codes with more than one rate on a side (EC and reverse-charge codes) are refused for now."""
+    parties, vat, vat_codes = parties or {}, vat or {}, vat_codes or {}
     problems = []
-    if not voucher.is_balanced():
-        problems.append("debits and credits don't balance")
+    ledgers = {e.ledger for e in voucher.entries}
+    for name in vat:
+        if name not in ledgers:
+            problems.append(f"a VAT code is given for {name!r}, which isn't on this entry")
+    signed_vat, tax_lines = Decimal("0"), {}
+    vat_unknown = False  # a bad VAT code means the VAT can't be worked out, so the balance can't be checked
     if voucher.number and len(voucher.number) > DOC_NUMBER_MAX:
         problems.append(f"number {voucher.number!r} is longer than QuickBooks allows ({DOC_NUMBER_MAX})")
     lines = []
@@ -411,6 +445,7 @@ def journal_entry_payload(voucher: Voucher, accounts_by_name: dict[str, dict],
             (a for a in accounts_by_name.values() if a["full_name"].casefold() == e.ledger.casefold()), None)
         if acc is None:
             problems.append(f"no account {e.ledger!r} in QuickBooks")
+            vat_unknown = vat_unknown or e.ledger in vat
             continue
         if not acc.get("active", True):
             problems.append(f"account {e.ledger!r} is inactive")
@@ -424,21 +459,68 @@ def journal_entry_payload(voucher: Voucher, accounts_by_name: dict[str, dict],
                 problems.append(f"{e.ledger!r} is {acc['type']}: QuickBooks needs a {need.lower()} on that line")
             else:
                 detail["Entity"] = {"Type": need, "EntityRef": {"value": party["id"]}}
+        code_name = vat.get(e.ledger)
+        if code_name is not None:
+            side = "purchase" if e.amount > 0 else "sales"
+            code = vat_codes.get(code_name)
+            if code is None:
+                vat_unknown = True
+                problems.append(f"no VAT code {code_name!r} in QuickBooks" + ("" if vat_codes else
+                                " (this company has no VAT codes)"))
+            elif len(code[side]) != 1:
+                vat_unknown = True
+                problems.append(f"VAT code {code_name!r} has {len(code[side])} {side} rates; Entryloc handles "
+                                f"single-rate codes only for now")
+            else:
+                rate = code[side][0]
+                net = abs(e.amount)
+                tax = _money(net * rate["percent"] / 100)
+                signed_vat += tax if e.amount > 0 else -tax
+                detail.update({"TaxCodeRef": {"value": code["id"]}, "TaxApplicableOn": side.capitalize(),
+                               "TaxAmount": float(tax)})
+                t = tax_lines.setdefault(rate["id"], {"tax": Decimal("0"), "net": Decimal("0"),
+                                                      "percent": rate["percent"]})
+                t["tax"] += tax if e.amount > 0 else -tax  # QuickBooks: + debits VAT (purchase), - credits it (sale)
+                t["net"] += net
         lines.append({"DetailType": "JournalEntryLineDetail", "Amount": float(abs(e.amount)),
                       "Description": voucher.narration[:4000], "JournalEntryLineDetail": detail})
+    total = sum((e.amount for e in voucher.entries), Decimal("0"))
+    if not vat_unknown and total + signed_vat != 0:
+        problems.insert(0, "debits and credits don't balance" + (f" once VAT of {abs(signed_vat)} is counted"
+                                                                  if vat else ""))
     if problems:
         raise QuickBooksError("this entry can't go to QuickBooks as it is", problems)
     payload = {"TxnDate": voucher.date.isoformat(), "PrivateNote": voucher.narration[:4000], "Line": lines}
+    if tax_lines:
+        payload["GlobalTaxCalculation"] = "TaxExcluded"
+        payload["TxnTaxDetail"] = {
+            "TotalTax": float(sum((t["tax"] for t in tax_lines.values()), Decimal("0"))),
+            "TaxLine": [{"Amount": float(t["tax"]), "DetailType": "TaxLineDetail", "TaxLineDetail": {
+                "TaxRateRef": {"value": rid}, "PercentBased": True, "TaxPercent": float(t["percent"]),
+                "NetAmountTaxable": float(t["net"])}} for rid, t in tax_lines.items()]}
     if voucher.number:
         payload["DocNumber"] = voucher.number
     return payload
 
 
-def summarize(je: dict) -> list[tuple[str, str, str]]:
-    return sorted((ln["JournalEntryLineDetail"]["PostingType"], ln["JournalEntryLineDetail"]["AccountRef"]["value"],
-                   f"{Decimal(str(ln['Amount'])):.2f}") for ln in je.get("Line", [])
-                  if ln.get("DetailType") == "JournalEntryLineDetail")
+def summarize(je: dict) -> list[tuple[str, ...]]:
+    """(posting, account id, amount, VAT code id, VAT amount) per line; the VAT fields are "" on lines without VAT."""
+    out = []
+    for ln in je.get("Line", []):
+        if ln.get("DetailType") != "JournalEntryLineDetail":
+            continue
+        d = ln["JournalEntryLineDetail"]
+        code = (d.get("TaxCodeRef") or {}).get("value", "")
+        tax = f"{Decimal(str(d['TaxAmount'])):.2f}" if code and d.get("TaxAmount") is not None else ""
+        out.append((d["PostingType"], d["AccountRef"]["value"], f"{Decimal(str(ln['Amount'])):.2f}", code, tax))
+    return sorted(out)
+
+
+def total_vat(je: dict) -> str:
+    lines = (je.get("TxnTaxDetail") or {}).get("TaxLine", [])
+    return f"{sum((Decimal(str(t.get('Amount', 0))) for t in lines), Decimal('0')):.2f}"
 
 
 def same_lines(sent: dict, back: dict) -> bool:
-    return summarize(sent) == summarize(back) and sent.get("TxnDate") == back.get("TxnDate")
+    return (summarize(sent) == summarize(back) and sent.get("TxnDate") == back.get("TxnDate")
+            and total_vat(sent) == total_vat(back))
