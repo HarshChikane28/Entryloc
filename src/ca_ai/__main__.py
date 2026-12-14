@@ -8,6 +8,8 @@
   python -m ca_ai job show <id>              what reached the copy, what was held, what was left out
   python -m ca_ai job approve <id> --by "CA name"
   python -m ca_ai job post-live <id> --by "CA name" --confirm
+  python -m ca_ai qb connect | status | accounts | create-account | post-test | disconnect
+                                             QuickBooks Online, sandbox only (keys in ~/.entryloc)
 
 Settings come from environment variables: CA_AI_DATA_DIR, CA_AI_MODEL, CA_AI_OLLAMA_URL, CA_AI_TALLY_URL,
 CA_AI_TALLY_EDUCATIONAL (1 or 0).
@@ -108,6 +110,84 @@ def _job(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _qb(args: argparse.Namespace, settings: Settings) -> int:
+    """QuickBooks Online, sandbox only (2026-11-18). App keys come from a file Harsh creates; tokens are never shown."""
+    from datetime import date
+    from decimal import Decimal
+
+    from . import quickbooks as qb
+    from .vouchers import Entry, Voucher
+
+    audit = AuditLog(settings.audit_path)
+    try:
+        keys = qb.AppKeys.load()
+        store = qb.TokenStore()
+        oauth = qb.OAuth(keys, store)
+        if args.qb_command == "connect":
+            print("Opening Intuit's sign-in page in your browser. Sign in there, pick the sandbox company, "
+                  "click Connect." + (" (Waiting up to 5 minutes.)" if keys.catches_locally else ""))
+            realm = qb.connect_in_browser(oauth) if keys.catches_locally else qb.connect_by_paste(oauth)
+            name = qb.QuickBooksClient(oauth, realm).company_name()
+            audit.append("ca", "quickbooks_connected", {"realm_id": realm, "company": name,
+                                                        "environment": keys.environment})
+            print(f"Connected: {name} (company id {realm}, {keys.environment}).")
+            return 0
+        if args.qb_command == "status":
+            rows = store.status()
+            print("\n".join(f"{r['realm_id']} ({r['environment']}): access token {r['access_valid_for_min']} min, "
+                            f"connection {r['refresh_valid_for_days']} days" for r in rows) or "Nothing connected.")
+            return 0
+        connected = [r["realm_id"] for r in store.status()]
+        realm = args.realm or (connected[0] if len(connected) == 1 else None)
+        if not realm:
+            print("Name the company with --realm (connected: " + (", ".join(connected) or "none") + ").")
+            return 2
+        client = qb.QuickBooksClient(oauth, realm)
+        if args.qb_command == "disconnect":
+            oauth.disconnect(realm)
+            audit.append("ca", "quickbooks_disconnected", {"realm_id": realm})
+            print(f"Disconnected {realm}; its tokens are revoked and deleted.")
+        elif args.qb_command == "accounts":
+            for a in sorted(client.accounts(), key=lambda a: (a["type"] or "", a["full_name"])):
+                print(f"{a['type'] or '':24} {a['full_name']}{'' if a['active'] else '  (inactive)'}")
+        elif args.qb_command == "create-account":
+            a = client.create_account(args.name, args.type, args.sub_type)
+            if not a["already_there"]:
+                audit.append("ca", "quickbooks_account_created", {"realm_id": realm, "by": args.by, **a})
+            print(("Already there: " if a["already_there"] else "Created: ") + f"{a['full_name']} ({a['type']})")
+        elif args.qb_command == "post-test":
+            # One small entry end to end on the sandbox: an expense account (created if missing) against a bank.
+            accounts = client.accounts()
+            bank = next((a for a in accounts if a["type"] == "Bank" and a["active"]), None)
+            if bank is None:
+                print("The sandbox company has no active Bank account.")
+                return 1
+            exp = client.create_account("Entryloc Test Expense", "Expense")
+            amount = Decimal(args.amount)
+            v = Voucher("Journal", date.today(), "Entryloc sandbox test entry (synthetic)",
+                        [Entry(exp["full_name"], amount), Entry(bank["full_name"], -amount)],
+                        number=f"EL-T-{datetime.now():%y%m%d%H%M}")
+            by_name = {a["full_name"]: a for a in client.accounts()}
+            payload = qb.journal_entry_payload(v, by_name)
+            result = client.post_journal_entry(payload)
+            audit.append("ca", "quickbooks_entry_posted", {"realm_id": realm, "by": args.by,
+                                                           "doc_number": result["doc_number"], "id": result["id"],
+                                                           "read_back_ok": result["read_back_ok"]})
+            print(json.dumps({"account_created": not exp["already_there"], "bank": bank["full_name"],
+                              "entry": {"number": result["doc_number"], "id": result["id"], "date": v.date.isoformat(),
+                                        "debit": [exp["full_name"], str(amount)],
+                                        "credit": [bank["full_name"], str(amount)]},
+                              "read_back_ok": result["read_back_ok"]}, indent=2))
+            return 0 if result["read_back_ok"] else 1
+    except qb.QuickBooksError as e:
+        print(f"Stopped: {e}" + "".join(f"\n  - {p}" for p in e.problems))
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped (Ctrl+C). Nothing was saved.")
+        return 130
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ca_ai", description="CA AI backend (local only)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -134,6 +214,21 @@ def main(argv: list[str] | None = None) -> int:
             cmd.add_argument("--by", required=True, help="the CA's name")
         if name == "post-live":
             cmd.add_argument("--confirm", action="store_true", help="needed to write to the real books")
+    qbp = sub.add_parser("qb", help="QuickBooks Online (sandbox only)")
+    qsub = qbp.add_subparsers(dest="qb_command", required=True)
+    qsub.add_parser("connect", help="sign in on Intuit's page and connect a sandbox company")
+    qsub.add_parser("status", help="connected companies and how long the connection lasts")
+    for name in ("accounts", "disconnect", "create-account", "post-test"):
+        cmd = qsub.add_parser(name)
+        cmd.add_argument("--realm", help="the company id (default: the only connected one)")
+        if name == "create-account":
+            cmd.add_argument("--name", required=True)
+            cmd.add_argument("--type", required=True, help="a QuickBooks account type, e.g. Expense, Income, Bank")
+            cmd.add_argument("--sub-type")
+        if name in ("create-account", "post-test"):
+            cmd.add_argument("--by", required=True, help="who is doing this")
+        if name == "post-test":
+            cmd.add_argument("--amount", default="100.00")
     args = parser.parse_args(argv)
     settings = Settings.from_env()
 
@@ -149,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         return _eval(args, settings)
     if args.command == "job":
         return _job(args, settings)
+    if args.command == "qb":
+        return _qb(args, settings)
     ok, problems = AuditLog(settings.audit_path).verify()
     print("audit log OK" if ok else "audit log BROKEN:\n" + "\n".join(problems))
     return 0 if ok else 1
