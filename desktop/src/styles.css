@@ -158,4 +158,15 @@ label.field > span { display: block; font-size: 12px; color: var(--slate); margi
 .steps .s.fail { background: var(--red-tint); color: var(--red); }
 .linkish { background: none; border: 0; padding: 0 2px; color: var(--blue); cursor: pointer; font-size: 12px; }
 .linkish:hover { text-decoration: underline; }
+.chat { display: flex; flex-direction: column; gap: 12px; height: calc(100vh - 150px); }
+.chat-note { padding: 10px 14px; }
+.chat-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px; }
+.bubble { max-width: 78%; padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; line-height: 1.45; }
+.bubble.user { align-self: flex-end; background: var(--navy); color: var(--white); }
+.bubble.bot { align-self: flex-start; background: var(--white); border: 1px solid var(--line); }
+.answer-meta { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; white-space: normal; }
+.answer-meta .steps { margin: 6px 0 0; padding-left: 18px; }
+.answer-meta .steps .mono { font-size: 11px; word-break: break-all; }
+.chat-input { display: flex; gap: 10px; align-items: flex-start; }
+.chat-input textarea { resize: vertical; }
 .statusbar .linkish { color: inherit; padding: 0; display: inline-flex; align-items: center; }

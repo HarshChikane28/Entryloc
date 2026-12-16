@@ -190,9 +190,11 @@ class Agent:
             return self.system
         return f"{self.system}\n\nWorked examples of good tool use:\n\n{render_examples(shown)}"
 
-    def run(self, task: str, context: str = "") -> AgentResult:
+    def run(self, task: str, context: str = "", history: Sequence[dict] = ()) -> AgentResult:
+        """history: earlier {"role": "user"|"assistant", "content"} turns of a conversation, oldest first."""
         messages: list[dict] = [
             {"role": "system", "content": self.system_prompt(task)},
+            *({"role": t["role"], "content": t["content"]} for t in history),
             {"role": "user", "content": f"{task}\n\nContext:\n{context}" if context else task},
         ]
         steps: list[AgentStep] = []

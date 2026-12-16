@@ -25,6 +25,16 @@ export type ModelInfo = {
   providers: ModelProvider[];
 };
 
+export type ChatAnswer = {
+  answer: string;
+  finished: boolean;
+  seconds: number;
+  unverified_figures: string[];
+  sources: Array<{ statement_id: number; file: string }>;
+  steps: Array<{ tool: string; args: unknown; result: Record<string, unknown> }>;
+  model: string | null;
+};
+
 export type ModelCheck = {
   provider: string;
   url: string;
@@ -181,6 +191,8 @@ const enc = encodeURIComponent;
 
 export const api = {
   health: () => call<Health>("GET", "/health"),
+  chat: (companyId: number, question: string, history: Array<{ role: string; content: string }>) =>
+    call<ChatAnswer>("POST", `/companies/${companyId}/chat`, { question, history }),
   model: () => call<ModelInfo>("GET", "/model"),
   serverModels: (provider: string, url: string) =>
     call<{ provider: string; url: string; running: boolean; models: string[]; error?: string }>(
