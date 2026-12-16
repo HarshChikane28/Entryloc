@@ -7,6 +7,8 @@ type Turn = { role: "user" | "assistant"; content: string; meta?: ChatAnswer };
 
 // Kept per client while the app is open, so switching screens doesn't lose the conversation. Not saved to disk.
 const conversations = new Map<number, Turn[]>();
+// When each client's chat last asked the model to read its fixed prompt (warm-up), to do it at most every 10 minutes.
+const warmedAt = new Map<number, number>();
 
 const STARTERS = [
   "Which statements do we have for this client, and how far is the review?",
@@ -36,6 +38,12 @@ export function Chat() {
   const modelUp = health ? (health.model_running ?? health.ollama_running) : undefined;
 
   useEffect(() => { setTurns((company && conversations.get(company.id)) || []); setError(null); }, [company?.id]);
+  useEffect(() => {
+    // Let the model read the chat's fixed instructions now, so the first question doesn't wait for them.
+    if (!company || !modelUp || Date.now() - (warmedAt.get(company.id) ?? 0) < 10 * 60_000) return;
+    warmedAt.set(company.id, Date.now());
+    api.chatWarmUp(company.id).catch(() => warmedAt.delete(company.id));
+  }, [company?.id, modelUp]);
   useEffect(() => { if (company) conversations.set(company.id, turns); }, [turns, company]);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, busy]);
   useEffect(() => {

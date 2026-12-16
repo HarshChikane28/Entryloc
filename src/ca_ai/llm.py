@@ -67,9 +67,10 @@ class LLM(Protocol):
 
 class OllamaLLM:
     def __init__(self, base_url: str, model: str, timeout: float = 900, seed: int | None = None,
-                 num_ctx: int | None = None):
+                 num_ctx: int | None = None, keep_alive: str | None = None):
         self.base_url = require_loopback(base_url)
         self.num_ctx = num_ctx  # None keeps COMMON_OPTIONS' 8192
+        self.keep_alive = keep_alive  # how long Ollama keeps the model (and its prompt cache) loaded, e.g. "30m"
         self.model = model
         self.timeout = timeout
         self.seed = seed
@@ -95,6 +96,8 @@ class OllamaLLM:
         if self.seed is not None:
             options["seed"] = self.seed
         payload: dict = {"model": self.model, "messages": messages, "stream": False, "options": options}
+        if self.keep_alive:
+            payload["keep_alive"] = self.keep_alive
         if self.profile.think is not None:
             payload["think"] = self.profile.think
         if schema is not None:
@@ -104,7 +107,7 @@ class OllamaLLM:
         data = self._request("/api/chat", payload)
         message = data.get("message") or {}
         stats = {k: data.get(k) for k in ("prompt_eval_count", "prompt_eval_duration", "eval_count", "eval_duration",
-                                          "total_duration")}
+                                          "load_duration", "total_duration")}
         return ChatReply(message.get("content") or "", message.get("tool_calls") or [], stats)
 
     provider = "ollama"
@@ -271,4 +274,5 @@ def make_llm(provider: str, base_url: str | None, model: str, **kwargs):
     if provider == "ollama":
         kwargs.pop("api_key", None)
         return OllamaLLM(url, model, **kwargs)
+    kwargs.pop("keep_alive", None)  # set on the server itself
     return OpenAICompatLLM(url, model, **kwargs)

@@ -330,6 +330,12 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     def ask(company_id: int, body: AskIn):
         return svc.ask(company_id, body.question)
 
+    @app.post("/companies/{company_id}/chat/warm-up", status_code=202)
+    def chat_warm_up(company_id: int, background: BackgroundTasks):
+        svc.company(company_id)
+        background.add_task(svc.chat_warm_up, company_id)  # the model reads the fixed prompt in the background
+        return {"started": True}
+
     @app.post("/companies/{company_id}/chat")
     def chat(company_id: int, body: ChatIn):
         return svc.chat(company_id, body.question, [t.model_dump() for t in body.history])

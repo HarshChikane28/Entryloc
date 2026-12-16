@@ -39,7 +39,7 @@ def test_find_entries_filters_and_totals_every_match(make_service):
     d = data_for(svc, cid)
     elec = d.find_entries(FindEntriesArgs(text="elec"))
     assert elec["total_matches"] == 1 and elec["matches"][0]["withdrawal"] == "4320.00"
-    assert elec["matches"][0]["statement_id"] == bid and elec["matches"][0]["file"] == "statement.csv"
+    assert elec["matches"][0]["statement_id"] == bid and elec["files"] == {bid: "statement.csv"}
     out = d.find_entries(FindEntriesArgs(direction="withdrawal"))
     assert out["total_matches"] == 4 and out["total_withdrawals"] == "174320.00" and out["total_deposits"] == "0.00"
     big = d.find_entries(FindEntriesArgs(min_amount="50,000"))
@@ -144,8 +144,13 @@ def test_chat_sends_the_history_and_recovers_from_a_bad_tool_call(make_service):
     assert "error" in body["steps"][0]["result"] and "YYYY-MM-DD" in body["steps"][0]["result"]["error"]
     assert body["steps"][1]["result"]["total_matches"] == 3
     first = svc.llm.calls[0]["messages"]
-    assert [m["role"] for m in first[:4]] == ["system", "user", "assistant", "user"]  # the list grows after the call
-    assert first[1]["content"] == "Hi" and "Today's date" in first[3]["content"]
+    # earlier turns go inside the new question, so the system prompt and tool list before it stay cached
+    assert [m["role"] for m in first[:2]] == ["system", "user"]  # (the list grows after the call)
+    asked = first[1]["content"]
+    assert asked.startswith("Earlier in this conversation:\nUser: Hi\nEntryloc: Hello") and "New question: Lines from" in asked
+    assert "Today's date" in asked
+    result_msg = [m for m in first if m["role"] == "tool"][-1]
+    assert result_msg["content"].startswith('{"matches":[{"statement_id":')  # compact JSON
 
 
 def test_chat_when_the_model_loops_or_is_down(make_service):
@@ -160,3 +165,22 @@ def test_chat_when_the_model_loops_or_is_down(make_service):
     r = client.post(f"/companies/{cid}/chat", json={"question": "Statements?"})
     assert r.status_code == 503 and "didn't answer" in r.text
     assert client.post(f"/companies/{cid}/chat", json={"question": ""}).status_code == 422
+
+
+def test_warm_up_reads_the_same_fixed_prompt_as_a_question(make_service):
+    client, svc, cid, _ = mapped_client(make_service)
+    svc.llm = scripted(ChatReply("ok"), call("list_statements", {}), ChatReply("1 statement."))
+    assert client.post(f"/companies/{cid}/chat/warm-up").status_code == 202
+    warm = svc.llm.calls[0]
+    client.post(f"/companies/{cid}/chat", json={"question": "Statements?"})
+    asked = svc.llm.calls[1]
+    assert warm["messages"][0] == asked["messages"][0] and warm["tools"] == asked["tools"]
+    assert client.post("/companies/999/chat/warm-up").status_code == 404
+
+
+def test_the_engine_keeps_ollama_loaded(make_service):
+    from ca_ai.llm import OllamaLLM, make_llm
+    svc = make_service()
+    llm = svc.make_llm()
+    assert isinstance(llm, OllamaLLM) and llm.keep_alive == "30m"
+    assert not hasattr(make_llm("openai", "http://127.0.0.1:8080/v1", "m", keep_alive="30m"), "keep_alive")

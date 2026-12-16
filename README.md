@@ -30,6 +30,7 @@ python -m venv .venv
 ```
 - `serve` runs the API on `http://127.0.0.1:8765` (docs at `/docs`). Settings: `CA_AI_DATA_DIR` (default `./data`),
   `CA_AI_MODEL` (default `ministral-3:8b`), `CA_AI_OLLAMA_URL`, `CA_AI_TALLY_URL`, `CA_AI_TALLY_EDUCATIONAL` (1/0),
+  `CA_AI_MODEL_KEEP_ALIVE` (how long Ollama keeps the model loaded, default `30m`),
   and for your own model `CA_AI_MODEL_PROVIDER` (`ollama`/`openai`), `CA_AI_MODEL_URL`, `CA_AI_MODEL_API_KEY`.
 - `model check` and `report-card` test any model on this PC: see [docs/BRING_YOUR_OWN_MODEL.md](docs/BRING_YOUR_OWN_MODEL.md).
 - `eval` scores ledger mapping on a golden set (`ledgers*.csv` + `bank_lines*.csv` with a `correct_ledger` column);
