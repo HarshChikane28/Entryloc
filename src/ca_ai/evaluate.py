@@ -75,9 +75,10 @@ class EvalResult:
 
 
 def evaluate(llm: LLM | None, ledgers: Sequence[Ledger], lines: Sequence[StatementLine], bank_ledger: str, *,
-             learn: bool = False, client_name: str = "Golden set client") -> EvalResult:
+             learn: bool = False, client_name: str = "Golden set client", model_only: bool = False) -> EvalResult:
     """learn=True simulates a CA reviewing each line in order: the memory learns the right answer after
-    every line, so later lines show how much the teaching helps."""
+    every line, so later lines show how much the teaching helps. model_only=True skips confirmed rules and
+    ledger-name matching, so every line is answered by the model (to score a model on its own)."""
     names = {led.name for led in ledgers}
     if bank_ledger not in names:
         raise ValueError(f"bank ledger {bank_ledger!r} isn't in the ledger list")
@@ -87,7 +88,8 @@ def evaluate(llm: LLM | None, ledgers: Sequence[Ledger], lines: Sequence[Stateme
         company = store.create_company(client_name, client_name, f"{client_name} (Shadow)")
         store.set_ledgers(company.id, list(ledgers))
         memory = Memory(store)
-        mapper = LedgerMapper(llm, memory, company.id, client_name, ledgers, bank_ledger)
+        mapper = LedgerMapper(llm, memory, company.id, client_name, ledgers, bank_ledger,
+                              use_rules=not model_only, use_names=not model_only)
         for line in lines:
             expected = (line.expected_ledger or "").strip()
             expects_ask = expected.upper() == ASK_CA

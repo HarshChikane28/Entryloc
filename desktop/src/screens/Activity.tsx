@@ -10,6 +10,10 @@ function who(actor: string) {
 
 function describe(e: AuditEntry): string {
   const d = e.details ?? {};
+  if (e.action === "model_changed") {
+    const to = (d.to ?? {}) as { model?: string; provider?: string; url?: string };
+    return `${d.reset ? "back to the default: " : ""}${to.model ?? "?"} (${to.provider ?? "?"} at ${to.url ?? "?"})`;
+  }
   const bits: string[] = [];
   for (const k of ["batch_id", "line_no", "chosen", "ledger", "name", "group", "status", "company", "source_file", "count", "reviewer"]) {
     if (d[k] !== undefined && d[k] !== null && d[k] !== "") bits.push(`${k.replace(/_/g, " ")}: ${typeof d[k] === "object" ? JSON.stringify(d[k]) : d[k]}`);

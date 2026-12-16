@@ -91,6 +91,23 @@ class RejectNewLedgerIn(BaseModel):
     reason: str = ""
 
 
+class ModelIn(BaseModel):
+    provider: str = Field(description="ollama, or openai for any OpenAI-style server on this PC")
+    url: str | None = Field(None, description="The server's address on this PC (default: the provider's usual one)")
+    model: str = Field(min_length=1, max_length=200)
+    reviewer: str
+
+
+class ModelCheckIn(BaseModel):
+    provider: str | None = Field(None, description="Leave out to check the model in use now")
+    url: str | None = None
+    model: str | None = None
+
+
+class ReviewerIn(BaseModel):
+    reviewer: str
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
@@ -111,6 +128,30 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     @app.get("/health")
     def health():
         return svc.health()
+
+    # ---- the AI model (bring your own model: Ollama or any OpenAI-style server on this PC)
+    @app.get("/model")
+    def get_model():
+        return svc.model_info()
+
+    @app.get("/model/server-models")
+    def server_models(provider: str, url: str | None = None):
+        return svc.server_models(provider, url)
+
+    @app.post("/model/check")
+    def check_model(body: ModelCheckIn | None = None):
+        body = body or ModelCheckIn()
+        if body.provider and not body.model:
+            raise WorkflowError("name the model to check", 400)
+        return svc.check_model(body.provider, body.url, body.model)
+
+    @app.put("/model")
+    def set_model(body: ModelIn):
+        return svc.set_model(body.provider, body.url, body.model, body.reviewer)
+
+    @app.post("/model/reset")
+    def reset_model(body: ReviewerIn):
+        return svc.reset_model(body.reviewer)
 
     # ---- companies and ledgers
     @app.get("/companies")

@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable
 
 from .guards import ledger_conflict, remember_voucher, voucher_clash
-from .llm import LLMError, OllamaLLM
+from .llm import LLMError
 from .store import Job, NotFound, now_utc
 
 Progress = Callable[[str], None]
@@ -84,9 +84,8 @@ class Jobs:
     def __init__(self, service, llm_factory: Callable[[], object] | None = None, progress: Progress = _quiet):
         self.svc = service
         self.progress = progress
-        settings = service.settings
-        self.llm_factory = llm_factory or (lambda: OllamaLLM(settings.ollama_url, settings.model, timeout=1800, seed=42,
-                                                             num_ctx=16384))
+        # The model picked for the engine (Ollama or a developer's own server), with job-sized limits.
+        self.llm_factory = llm_factory or (lambda: service.make_llm(timeout=1800, seed=42, num_ctx=16384))
 
     # ---- helpers
     def _job(self, job_id: int) -> Job:
