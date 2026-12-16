@@ -18,6 +18,7 @@ It talks only to localhost (Ollama for the model, TallyPrime's XML server for th
 | Workflow and storage | `service.py`, `store.py` | Batch states, CA review and approval; SQLite on this PC |
 | Audit log | `audit.py` | Hash-chained JSONL of every AI step, review, approval and posting |
 | Local API | `api.py` | For the frontend: see [docs/API.md](docs/API.md) |
+| Model providers | `llm.py`, `model_check.py`, `report_card.py` | Ollama or any OpenAI-compatible server on this PC; compatibility check and report card: see [docs/BRING_YOUR_OWN_MODEL.md](docs/BRING_YOUR_OWN_MODEL.md) |
 
 ```bash
 python -m venv .venv
@@ -27,7 +28,9 @@ python -m venv .venv
 .venv\Scripts\python -m ca_ai eval --data D:\ca-ai\testdata --learn --runs 3
 ```
 - `serve` runs the API on `http://127.0.0.1:8765` (docs at `/docs`). Settings: `CA_AI_DATA_DIR` (default `./data`),
-  `CA_AI_MODEL` (default `ministral-3:8b`), `CA_AI_OLLAMA_URL`, `CA_AI_TALLY_URL`, `CA_AI_TALLY_EDUCATIONAL` (1/0).
+  `CA_AI_MODEL` (default `ministral-3:8b`), `CA_AI_OLLAMA_URL`, `CA_AI_TALLY_URL`, `CA_AI_TALLY_EDUCATIONAL` (1/0),
+  and for your own model `CA_AI_MODEL_PROVIDER` (`ollama`/`openai`), `CA_AI_MODEL_URL`, `CA_AI_MODEL_API_KEY`.
+- `model check` and `report-card` test any model on this PC: see [docs/BRING_YOUR_OWN_MODEL.md](docs/BRING_YOUR_OWN_MODEL.md).
 - `eval` scores ledger mapping on a golden set (`ledgers*.csv` + `bank_lines*.csv` with a `correct_ledger` column);
   `--learn` simulates a CA correcting as it goes, to measure how much the teaching helps.
 - The tests use a scripted stand-in for the model and a fake Tally server, so they need neither Ollama nor TallyPrime.

@@ -6,6 +6,7 @@ import { Statements } from "./screens/Statements";
 import { Review } from "./screens/Review";
 import { Clients } from "./screens/Clients";
 import { Activity } from "./screens/Activity";
+import { ModelScreen } from "./screens/Model";
 
 const saved = (k: string) => localStorage.getItem(`entryloc.${k}`) ?? "";
 const save = (k: string, v: string) => localStorage.setItem(`entryloc.${k}`, v);
@@ -52,8 +53,9 @@ export default function App() {
   const selectCompany = (id: number) => { setCompanyId(id); save("company", String(id)); setScreen({ name: "statements" }); };
   const go = (s: Screen) => setScreen(s);
 
-  const nav: Array<[Screen["name"], string]> = [["statements", "Statements"], ["clients", "Clients & ledgers"], ["activity", "Activity log"]];
-  const title = { statements: "Statements", review: "Review sheet", clients: "Clients & ledgers", activity: "Activity log" }[screen.name];
+  const nav: Array<[Screen["name"], string]> = [["statements", "Statements"], ["clients", "Clients & ledgers"], ["activity", "Activity log"], ["model", "AI model"]];
+  const title = { statements: "Statements", review: "Review sheet", clients: "Clients & ledgers", activity: "Activity log", model: "AI model" }[screen.name];
+  const modelUp = health ? (health.model_running ?? health.ollama_running) : undefined;
 
   return (
     <Ctx.Provider value={{ reviewer: reviewer.trim(), company, companies, health, go, toast: setToast, reloadCompanies, selectCompany }}>
@@ -97,18 +99,21 @@ export default function App() {
             {engineDown ? <EngineDown /> :
               screen.name === "statements" ? <Statements /> :
               screen.name === "review" ? <Review batchId={screen.batchId} key={screen.batchId} /> :
-              screen.name === "clients" ? <Clients /> : <Activity />}
+              screen.name === "clients" ? <Clients /> :
+              screen.name === "model" ? <ModelScreen /> : <Activity />}
           </div>
         </main>
 
         <footer className="statusbar">
           <span><i className={`dot ${engineDown ? "bad" : health ? "ok" : "wait"}`} />Engine {engineDown ? "not running" : "running"}</span>
-          <span title={health?.model}><i className={`dot ${health?.ollama_running ? "ok" : health ? "bad" : ""}`} />Model {health ? (health.ollama_running ? health.model : "not reachable") : "…"}</span>
+          <button className="linkish" title={`${health?.model ?? ""}: change it on the AI model screen`} onClick={() => go({ name: "model" })}>
+            <i className={`dot ${modelUp ? "ok" : health ? "bad" : ""}`} />Model {health ? (modelUp ? health.model : "not reachable") : "…"}
+          </button>
           <span><i className={`dot ${health?.tally_running ? "ok" : health ? "bad" : ""}`} />TallyPrime {health ? (health.tally_running ? "running" : "not reachable") : "…"}</span>
           <span><i className={`dot ${logOk ? "ok" : logOk === false ? "bad" : ""}`} />Activity log {logOk ? "intact" : logOk === false ? "BROKEN: check it" : "…"}</span>
           <span className="spacer" />
           {health && !health.tally_running && <span className="alert">Tally isn't reachable: open TallyPrime before writing entries.</span>}
-          {health && health.tally_running && !health.ollama_running && <span className="alert">The model isn't reachable: mapping waits until it is.</span>}
+          {health && health.tally_running && !modelUp && <span className="alert">The model isn't reachable: mapping waits until it is.</span>}
         </footer>
       </div>
       {toast && <Toast text={toast} onDone={() => setToast("")} />}

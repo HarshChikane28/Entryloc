@@ -26,21 +26,76 @@ from .audit import AuditLog
 from .config import Settings
 
 
+def _llm_for(args: argparse.Namespace, settings: Settings, **kwargs):
+    """The model from --provider/--url/--model, falling back to CA_AI_MODEL_PROVIDER, CA_AI_MODEL_URL, CA_AI_MODEL."""
+    from .llm import make_llm
+
+    provider = getattr(args, "provider", None) or settings.model_provider
+    url = getattr(args, "url", None) or (settings.model_url if provider == settings.model_provider else None)
+    if provider != "ollama" and settings.model_api_key:
+        kwargs.setdefault("api_key", settings.model_api_key)
+    return make_llm(provider, url, getattr(args, "model", None) or settings.model, **kwargs)
+
+
+def _model(args: argparse.Namespace, settings: Settings) -> int:
+    from .llm import LLMError
+    from .model_check import check_model, check_summary
+
+    llm = _llm_for(args, settings, timeout=600, seed=42)
+    print(f"Model server: {llm.provider} at {llm.base_url}")
+    if args.model_command == "list":
+        try:
+            names = llm.list_models()
+        except LLMError as e:
+            print(f"Can't list models: {e}")
+            return 1
+        print("\n".join(names) if names else "(the server lists no models)")
+        return 0
+    print(f"Checking {llm.model!r} (answers, mapping JSON, tool calls). On a CPU this can take a few minutes...", flush=True)
+    summary = check_summary(llm, check_model(llm))
+    for c in summary["checks"]:
+        print(f"  {'pass' if c['ok'] else 'FAIL'}  {c['name']:<8} {c['seconds']:>6} s  {c['detail']}")
+    print("Entryloc can use this model." if summary["ok"] else "Entryloc can't fully use this model yet (see FAIL above).")
+    return 0 if summary["ok"] else 1
+
+
+def _report_card(args: argparse.Namespace, settings: Settings) -> int:
+    from .evaluate import default_bank_ledger, load_golden
+    from .report_card import render_markdown, run_report_card
+
+    ledgers, lines = load_golden(Path(args.data))
+    if args.limit:
+        lines = lines[: args.limit]
+    bank = args.bank_ledger or default_bank_ledger(ledgers)
+    if not bank:
+        print("Name the bank account ledger with --bank-ledger (no ledger has the group 'Bank Accounts').")
+        return 2
+    baseline = json.loads(Path(args.compare).read_text(encoding="utf-8")) if args.compare else None
+    llm = _llm_for(args, settings, timeout=900, seed=42)
+    print(f"Report card for {llm.model!r} ({llm.provider} at {llm.base_url}) on {len(lines)} lines...", flush=True)
+    out, result = run_report_card(llm, ledgers, lines, bank, Path(args.out), data_label=str(args.data),
+                                  learn=args.learn, skip_check=args.skip_check, model_only=not args.product_flow)
+    md = render_markdown(result["summary"], result["check"], baseline)
+    (out / "report_card.md").write_text(md, encoding="utf-8")
+    print(md)
+    print(f"Written to {out}")
+    return 0
+
+
 def _eval(args: argparse.Namespace, settings: Settings) -> int:
     from .evaluate import default_bank_ledger, evaluate, load_golden
-    from .llm import OllamaLLM
 
     ledgers, lines = load_golden(Path(args.data))
     bank = args.bank_ledger or default_bank_ledger(ledgers)
     if not bank:
         print("Name the bank account ledger with --bank-ledger (no ledger has the group 'Bank Accounts').")
         return 2
-    model = args.model or settings.model
+    model = _llm_for(args, settings).model
     out = Path(args.out) / f"eval-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
     out.mkdir(parents=True, exist_ok=True)
     summaries = []
     for run in range(1, args.runs + 1):
-        llm = OllamaLLM(settings.ollama_url, model, seed=run)
+        llm = _llm_for(args, settings, seed=run)
         result = evaluate(llm, ledgers, lines, bank, learn=args.learn)
         summary = {"run": run, "seed": run, "model": model, "learn": args.learn, **result.summary()}
         summaries.append(summary)
@@ -197,9 +252,32 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--data", required=True, help="folder with ledgers*.csv and bank_lines*.csv")
     ev.add_argument("--bank-ledger", help="the statement's bank ledger (default: the first 'Bank Accounts' ledger)")
     ev.add_argument("--learn", action="store_true", help="teach the memory the right answer after each line")
-    ev.add_argument("--model", help="Ollama model tag (default: CA_AI_MODEL or ministral-3:8b)")
+    ev.add_argument("--model", help="model name (default: CA_AI_MODEL or ministral-3:8b)")
+    ev.add_argument("--provider", choices=["ollama", "openai"], help="model server type (default: CA_AI_MODEL_PROVIDER or ollama)")
+    ev.add_argument("--url", help="model server address on this PC (default: CA_AI_MODEL_URL or the provider's usual one)")
     ev.add_argument("--runs", type=int, default=1, help="repeat with seeds 1..N to see the spread")
     ev.add_argument("--out", default="runs", help="where to write results")
+    mdl = sub.add_parser("model", help="bring your own model: list a server's models, or check one works with Entryloc")
+    msub = mdl.add_subparsers(dest="model_command", required=True)
+    for name, text in (("list", "models the server offers"), ("check", "can Entryloc use this model?")):
+        cmd = msub.add_parser(name, help=text)
+        cmd.add_argument("--provider", choices=["ollama", "openai"], help="default: CA_AI_MODEL_PROVIDER or ollama")
+        cmd.add_argument("--url", help="the server's address on this PC, e.g. http://127.0.0.1:8080/v1")
+        if name == "check":
+            cmd.add_argument("--model", help="default: CA_AI_MODEL or ministral-3:8b")
+    rc = sub.add_parser("report-card", help="score a model: compatibility check + golden-set mapping + speed")
+    rc.add_argument("--data", required=True, help="golden folder with ledgers*.csv and bank_lines*.csv (correct_ledger column)")
+    rc.add_argument("--provider", choices=["ollama", "openai"], help="default: CA_AI_MODEL_PROVIDER or ollama")
+    rc.add_argument("--url", help="the server's address on this PC")
+    rc.add_argument("--model", help="default: CA_AI_MODEL or ministral-3:8b")
+    rc.add_argument("--bank-ledger", help="the statement's bank ledger (default: the first 'Bank Accounts' ledger)")
+    rc.add_argument("--limit", type=int, help="score only the first N lines (a quick look)")
+    rc.add_argument("--learn", action="store_true", help="teach the memory the right answer after each line")
+    rc.add_argument("--compare", help="summary.json of an earlier report card, shown side by side")
+    rc.add_argument("--skip-check", action="store_true", help="skip the compatibility check")
+    rc.add_argument("--product-flow", action="store_true",
+                    help="score the whole flow (rules and ledger-name matching first); default: every line to the model")
+    rc.add_argument("--out", default="runs", help="where to write the report card folder")
     sub.add_parser("verify-log", help="check the audit log's hash chain")
     job = sub.add_parser("job", help="the model works a Tally import sheet into the copy company")
     jsub = job.add_subparsers(dest="job_command", required=True)
@@ -242,6 +320,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "eval":
         return _eval(args, settings)
+    if args.command in ("model", "report-card"):
+        from .config import EgressBlocked
+
+        try:
+            return _model(args, settings) if args.command == "model" else _report_card(args, settings)
+        except (EgressBlocked, ValueError, FileNotFoundError) as e:
+            print(f"Stopped: {e}")
+            return 2
     if args.command == "job":
         return _job(args, settings)
     if args.command == "qb":

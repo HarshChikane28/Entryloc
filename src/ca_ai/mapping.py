@@ -115,8 +115,10 @@ def named_in_line(narration: str) -> str | None:
 class LedgerMapper:
     def __init__(self, llm: LLM | None, memory: Memory, company_id: int, client_name: str,
                  ledgers: Sequence[Ledger], bank_ledger: str, *, use_rules: bool = True, k_examples: int = 5,
-                 groups: Sequence[str] = ()):
-        """groups: the Tally groups a new ledger may go under; empty turns new-ledger proposals off."""
+                 groups: Sequence[str] = (), use_names: bool = True):
+        """groups: the Tally groups a new ledger may go under; empty turns new-ledger proposals off.
+        use_rules / use_names: False sends every line to the model (to score a model on its own)."""
+        self.use_names = use_names
         self.groups = list(groups)
         self.existing = {led.name.casefold(): led.name for led in ledgers}
         self.llm = llm
@@ -141,7 +143,7 @@ class LedgerMapper:
             if ledger in self.allowed:
                 return Mapping(ledger, "rule", False, "same pattern as a mapping the CA confirmed")
         named = named_in_line(line.narration)
-        hit = self.existing.get(named.casefold()) if named else None
+        hit = self.existing.get(named.casefold()) if named and self.use_names else None
         if hit in self.allowed and hit not in self.cash_bank:  # the line names a ledger in the list
             return Mapping(hit, "name", True, f"the line names the ledger {hit!r}")
         if self.llm is None:

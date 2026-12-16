@@ -5,6 +5,7 @@ Every step is written to the hash-chained audit log.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Sequence
@@ -13,9 +14,9 @@ from . import __version__
 from .agent import Agent, ToolExample, ToolRegistry, load_examples
 from .audit import AuditLog
 from .checks import Check, run_checks
-from .config import Settings
+from .config import EgressBlocked, Settings
 from .ledgers import Ledger, clean_ledgers
-from .llm import LLM, LLMError, OllamaLLM
+from .llm import LLM, PROVIDERS, LLMError, make_llm
 from .mapping import LedgerMapper
 from .memory import Memory
 from .numbering import BUILT as NUMBERING_BUILT, CHOICES as NUMBERING_CHOICES, batch_pattern, next_free, settings_differ
@@ -52,13 +53,112 @@ class Service:
         self.tally = tally
         self.memory = Memory(store)
         self.tool_examples = list(tool_examples)
+        self.model_choice = self._saved_model_choice() or self._env_model_choice()
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "Service":
         settings.data_dir.mkdir(parents=True, exist_ok=True)
-        return cls(settings, Store(settings.db_path), AuditLog(settings.audit_path),
-                   OllamaLLM(settings.ollama_url, settings.model), TallyClient(settings.tally_url),
-                   load_examples(TOOL_EXAMPLES))
+        svc = cls(settings, Store(settings.db_path), AuditLog(settings.audit_path), None,
+                  TallyClient(settings.tally_url), load_examples(TOOL_EXAMPLES))
+        svc.llm = svc.make_llm()
+        return svc
+
+    # ---- which model the engine uses (bring your own model)
+    def _env_model_choice(self) -> dict:
+        s = self.settings
+        return {"provider": s.model_provider, "url": s.model_url, "model": s.model, "source": "environment"}
+
+    def _saved_model_choice(self) -> dict | None:
+        """The model picked in the app, if any. A file that is broken or points off this PC is ignored."""
+        path = self.settings.model_choice_path
+        if not path.exists():
+            return None
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            make_llm(saved["provider"], saved["url"], saved["model"])  # validates provider and localhost
+            return {"provider": saved["provider"], "url": saved["url"], "model": saved["model"], "source": "app"}
+        except (OSError, ValueError, KeyError, TypeError, EgressBlocked):
+            return None
+
+    def make_llm(self, choice: dict | None = None, **kwargs) -> LLM:
+        """A model client for the current choice (or the one given). kwargs: timeout, seed, num_ctx."""
+        c = choice or self.model_choice
+        if c["provider"] != "ollama" and self.settings.model_api_key:
+            kwargs.setdefault("api_key", self.settings.model_api_key)
+        return make_llm(c["provider"], c["url"], c["model"], **kwargs)
+
+    def _model_choice_in(self, provider: str, url: str | None, model: str) -> dict:
+        provider = (provider or "").strip()
+        model = (model or "").strip()
+        if provider not in PROVIDERS:
+            raise WorkflowError(f"unknown model provider {provider!r}", 400, [f"use one of: {', '.join(PROVIDERS)}"])
+        url = (url or "").strip() or PROVIDERS[provider]["default_url"]
+        if not model:
+            raise WorkflowError("name the model", 400)
+        try:
+            make_llm(provider, url, model)
+        except EgressBlocked as e:
+            raise WorkflowError("the model server must be on this PC", 400, [str(e)]) from None
+        return {"provider": provider, "url": url.rstrip("/"), "model": model}
+
+    def model_info(self) -> dict:
+        llm = self.llm
+        available = getattr(llm, "available", None)
+        running = available() if callable(available) else None
+        models: list[str] = []
+        models_error = None
+        lister = getattr(llm, "list_models", None)
+        if running and callable(lister):
+            try:
+                models = lister()
+            except LLMError as e:
+                models_error = str(e)
+        return {**self.model_choice, "running": running, "models": models, "models_error": models_error,
+                "providers": [{"id": k, **v} for k, v in PROVIDERS.items()]}
+
+    def server_models(self, provider: str, url: str | None) -> dict:
+        """The models a server offers, before it is saved (for the app's model picker)."""
+        choice = self._model_choice_in(provider, url, "any")
+        llm = make_llm(choice["provider"], choice["url"], "any", timeout=15)
+        try:
+            return {"provider": choice["provider"], "url": choice["url"], "running": True, "models": llm.list_models()}
+        except LLMError as e:
+            return {"provider": choice["provider"], "url": choice["url"], "running": False, "models": [],
+                    "error": str(e)}
+
+    def check_model(self, provider: str | None = None, url: str | None = None, model: str | None = None) -> dict:
+        """Run the compatibility check on a model (the current one if none is given). Nothing is saved."""
+        from .model_check import check_model, check_summary
+
+        choice = self._model_choice_in(provider, url, model) if provider else self.model_choice
+        llm = self.make_llm(choice, timeout=600, seed=42)
+        return check_summary(llm, check_model(llm))
+
+    def set_model(self, provider: str, url: str | None, model: str, reviewer: str) -> dict:
+        reviewer = " ".join((reviewer or "").split())
+        if not reviewer:
+            raise WorkflowError("say who is changing the model (reviewer)", 400)
+        choice = self._model_choice_in(provider, url, model)
+        before = {k: self.model_choice.get(k) for k in ("provider", "url", "model")}
+        self.settings.data_dir.mkdir(parents=True, exist_ok=True)
+        self.settings.model_choice_path.write_text(json.dumps(choice, indent=2), encoding="utf-8")
+        self.model_choice = {**choice, "source": "app"}
+        self.llm = self.make_llm()
+        self.audit.append(f"ca:{reviewer}", "model_changed", {"from": before, "to": choice})
+        return self.model_info()
+
+    def reset_model(self, reviewer: str) -> dict:
+        """Forget the app's choice and go back to the environment settings (Ministral by default)."""
+        reviewer = " ".join((reviewer or "").split())
+        if not reviewer:
+            raise WorkflowError("say who is changing the model (reviewer)", 400)
+        before = {k: self.model_choice.get(k) for k in ("provider", "url", "model")}
+        self.settings.model_choice_path.unlink(missing_ok=True)
+        self.model_choice = self._env_model_choice()
+        self.llm = self.make_llm()
+        after = {k: self.model_choice.get(k) for k in ("provider", "url", "model")}
+        self.audit.append(f"ca:{reviewer}", "model_changed", {"from": before, "to": after, "reset": True})
+        return self.model_info()
 
     # ---- helpers
     def _company(self, company_id: int) -> Company:
@@ -98,11 +198,14 @@ class Service:
     def health(self) -> dict:
         ok, problems = self.audit.verify()
         available = getattr(self.llm, "available", None)
+        running = available() if callable(available) else None
         return {
             "status": "ok",
             "version": __version__,
             "model": getattr(self.llm, "model", None),
-            "ollama_running": available() if callable(available) else None,
+            "model_provider": getattr(self.llm, "provider", None),
+            "model_running": running,
+            "ollama_running": running,  # kept for older app versions: "is the model server answering?"
             "tally_running": self.tally.is_running() if self.tally is not None else None,
             "audit_log": "ok" if ok else "broken",
             "audit_problems": problems[:5],

@@ -158,3 +158,4 @@ label.field > span { display: block; font-size: 12px; color: var(--slate); margi
 .steps .s.fail { background: var(--red-tint); color: var(--red); }
 .linkish { background: none; border: 0; padding: 0 2px; color: var(--blue); cursor: pointer; font-size: 12px; }
 .linkish:hover { text-decoration: underline; }
+.statusbar .linkish { color: inherit; padding: 0; display: inline-flex; align-items: center; }

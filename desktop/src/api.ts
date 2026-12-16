@@ -5,9 +5,32 @@ export const API_BASE = "http://127.0.0.1:8765";
 export type Health = {
   status: string;
   model: string;
+  model_provider?: string | null;
+  model_running?: boolean | null;
   ollama_running: boolean;
   tally_running: boolean;
   audit_log: unknown;
+};
+
+export type ModelProvider = { id: string; label: string; default_url: string; hint: string };
+
+export type ModelInfo = {
+  provider: string;
+  url: string;
+  model: string;
+  source: "app" | "environment";
+  running: boolean | null;
+  models: string[];
+  models_error: string | null;
+  providers: ModelProvider[];
+};
+
+export type ModelCheck = {
+  provider: string;
+  url: string;
+  model: string;
+  ok: boolean;
+  checks: Array<{ name: string; ok: boolean; seconds: number; detail: string }>;
 };
 
 export type Company = {
@@ -158,6 +181,13 @@ const enc = encodeURIComponent;
 
 export const api = {
   health: () => call<Health>("GET", "/health"),
+  model: () => call<ModelInfo>("GET", "/model"),
+  serverModels: (provider: string, url: string) =>
+    call<{ provider: string; url: string; running: boolean; models: string[]; error?: string }>(
+      "GET", `/model/server-models?provider=${encodeURIComponent(provider)}&url=${encodeURIComponent(url)}`),
+  checkModel: (body?: { provider: string; url: string; model: string }) => call<ModelCheck>("POST", "/model/check", body ?? {}),
+  setModel: (body: { provider: string; url: string; model: string; reviewer: string }) => call<ModelInfo>("PUT", "/model", body),
+  resetModel: (reviewer: string) => call<ModelInfo>("POST", "/model/reset", { reviewer }),
   companies: () => call<Company[]>("GET", "/companies"),
   createCompany: (name: string, tally_company?: string, shadow_company?: string) =>
     call<Company>("POST", "/companies", { name, tally_company: tally_company || undefined, shadow_company: shadow_company || undefined }),

@@ -40,7 +40,12 @@ before doing anything else). Changing a line after the shadow post moves the bat
 ## Endpoints
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/health` | | status, model, `ollama_running`, `tally_running`, `audit_log` |
+| GET | `/health` | | status, model, `model_provider`, `model_running` (also as `ollama_running`), `tally_running`, `audit_log` |
+| GET | `/model` | | the model in use: `{provider, url, model, source ("app"/"environment"), running, models[], providers[]}` |
+| GET | `/model/server-models?provider=&url=` | | models a server on this PC offers: `{running, models[], error?}` |
+| POST | `/model/check` | `{provider?, url?, model?}` (empty: the model in use) | compatibility check: `{ok, checks:[{name, ok, seconds, detail}]}`; saves nothing |
+| PUT | `/model` | `{provider, url?, model, reviewer}` | switch the engine's model (saved on this PC, logged); 400 if the address isn't on this PC |
+| POST | `/model/reset` | `{reviewer}` | back to the environment settings (Ministral by default) |
 | GET | `/companies` | | list of companies |
 | POST | `/companies` | `{name, tally_company?, shadow_company?}` | company (shadow defaults to `"<name> (Shadow)"`) |
 | GET | `/companies/{id}` | | company |
