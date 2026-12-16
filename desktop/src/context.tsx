@@ -6,7 +6,8 @@ export type Screen =
   | { name: "review"; batchId: number }
   | { name: "clients" }
   | { name: "activity" }
-  | { name: "model" };
+  | { name: "model" }
+  | { name: "chat" };
 
 export type AppState = {
   reviewer: string;

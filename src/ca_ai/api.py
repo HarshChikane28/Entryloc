@@ -108,6 +108,16 @@ class ReviewerIn(BaseModel):
     reviewer: str
 
 
+class ChatTurn(BaseModel):
+    role: str
+    content: str
+
+
+class ChatIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=40)
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
@@ -319,6 +329,10 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     @app.post("/companies/{company_id}/ask")
     def ask(company_id: int, body: AskIn):
         return svc.ask(company_id, body.question)
+
+    @app.post("/companies/{company_id}/chat")
+    def chat(company_id: int, body: ChatIn):
+        return svc.chat(company_id, body.question, [t.model_dump() for t in body.history])
 
     # ---- audit log
     @app.get("/audit")

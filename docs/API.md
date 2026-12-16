@@ -76,6 +76,7 @@ before doing anything else). Changing a line after the shadow post moves the bat
 | GET | `/companies/{id}/teach/export?bank_ledger=...` | | JSONL fine-tuning data from the CA's decisions |
 | GET | `/teach/tool-examples` | | the worked examples that teach the agent its tools |
 | POST | `/companies/{id}/ask` | `{question}` | `{answer, steps: [{tool, args, result}], proposals, finished}` |
+| POST | `/companies/{id}/chat` | `{question, history?: [{role, content}]}` | Ask Entryloc (read-only): `{answer, finished, seconds, unverified_figures[], sources: [{statement_id, file}], steps[], model}`. Figures in the answer that no tool returned are listed in `unverified_figures` |
 | GET | `/audit?limit=&offset=` | | audit entries |
 | GET | `/audit/verify` | | `{ok, problems}` (hash chain intact?) |
 

@@ -7,6 +7,7 @@ import { Review } from "./screens/Review";
 import { Clients } from "./screens/Clients";
 import { Activity } from "./screens/Activity";
 import { ModelScreen } from "./screens/Model";
+import { Chat } from "./screens/Chat";
 
 const saved = (k: string) => localStorage.getItem(`entryloc.${k}`) ?? "";
 const save = (k: string, v: string) => localStorage.setItem(`entryloc.${k}`, v);
@@ -53,8 +54,8 @@ export default function App() {
   const selectCompany = (id: number) => { setCompanyId(id); save("company", String(id)); setScreen({ name: "statements" }); };
   const go = (s: Screen) => setScreen(s);
 
-  const nav: Array<[Screen["name"], string]> = [["statements", "Statements"], ["clients", "Clients & ledgers"], ["activity", "Activity log"], ["model", "AI model"]];
-  const title = { statements: "Statements", review: "Review sheet", clients: "Clients & ledgers", activity: "Activity log", model: "AI model" }[screen.name];
+  const nav: Array<[Screen["name"], string]> = [["statements", "Statements"], ["chat", "Ask Entryloc"], ["clients", "Clients & ledgers"], ["activity", "Activity log"], ["model", "AI model"]];
+  const title = { statements: "Statements", review: "Review sheet", clients: "Clients & ledgers", activity: "Activity log", model: "AI model", chat: "Ask Entryloc" }[screen.name];
   const modelUp = health ? (health.model_running ?? health.ollama_running) : undefined;
 
   return (
@@ -76,7 +77,6 @@ export default function App() {
             ))}
             <div className="nav-label">Coming next</div>
             <button className="later" disabled title="Backend ready; screen not built yet">Import jobs</button>
-            <button className="later" disabled title="Backend ready; screen not built yet">Ask Entryloc</button>
             <button className="later" disabled title="Backend ready; screen not built yet">What it has learned</button>
           </nav>
           <div className="spacer" />
@@ -100,7 +100,8 @@ export default function App() {
               screen.name === "statements" ? <Statements /> :
               screen.name === "review" ? <Review batchId={screen.batchId} key={screen.batchId} /> :
               screen.name === "clients" ? <Clients /> :
-              screen.name === "model" ? <ModelScreen /> : <Activity />}
+              screen.name === "model" ? <ModelScreen /> :
+              screen.name === "chat" ? <Chat /> : <Activity />}
           </div>
         </main>
 

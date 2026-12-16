@@ -13,6 +13,7 @@ from typing import Sequence
 from . import __version__
 from .agent import Agent, ToolExample, ToolRegistry, load_examples
 from .audit import AuditLog
+from .chat import ChatData, run_chat
 from .checks import Check, run_checks
 from .config import EgressBlocked, Settings
 from .ledgers import Ledger, clean_ledgers
@@ -739,3 +740,16 @@ class Service:
             raise WorkflowError(str(e), 503) from None
         return {"answer": result.answer, "finished": result.finished, "proposals": result.proposals,
                 "steps": [{"tool": s.tool, "args": s.args, "result": s.result} for s in result.steps]}
+
+    # ---- Ask Entryloc: the read-only chat (chat.py)
+    def chat(self, company_id: int, question: str, history: Sequence[dict] | None = None) -> dict:
+        company = self._company(company_id)
+        if not question.strip():
+            raise WorkflowError("type a question")
+        if self.llm is None:
+            raise WorkflowError("no model is configured", 503)
+        data = ChatData(self.store, self.audit, self.memory, company, self.model_info)
+        try:
+            return run_chat(self.llm, data, question.strip(), history, self.audit)
+        except LLMError as e:
+            raise WorkflowError(f"The AI model didn't answer: {e}", 503) from None

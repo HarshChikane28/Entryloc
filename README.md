@@ -18,6 +18,7 @@ It talks only to localhost (Ollama for the model, TallyPrime's XML server for th
 | Workflow and storage | `service.py`, `store.py` | Batch states, CA review and approval; SQLite on this PC |
 | Audit log | `audit.py` | Hash-chained JSONL of every AI step, review, approval and posting |
 | Local API | `api.py` | For the frontend: see [docs/API.md](docs/API.md) |
+| Ask Entryloc (chat) | `chat.py`, `teach/app_help.md` | Read-only questions about a client's statements, entries, ledger totals, rules and activity, and about the app; figures the data doesn't have are flagged |
 | Model providers | `llm.py`, `model_check.py`, `report_card.py` | Ollama or any OpenAI-compatible server on this PC; compatibility check and report card: see [docs/BRING_YOUR_OWN_MODEL.md](docs/BRING_YOUR_OWN_MODEL.md) |
 
 ```bash
