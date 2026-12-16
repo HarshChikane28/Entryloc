@@ -171,7 +171,8 @@ class AgentResult:
 class Agent:
     def __init__(self, llm: LLM, registry: ToolRegistry, audit: AuditLog | None = None,
                  examples: Sequence[ToolExample] = (), max_rounds: int = 6, system: str | None = None,
-                 max_tokens: int = 600):
+                 max_tokens: int = 600, compact: bool = False):
+        self.separators = (",", ":") if compact else None  # compact JSON: fewer tokens for the model to read
         self.system = system or AGENT_SYSTEM
         self.max_tokens = max_tokens
         self.llm = llm
@@ -215,7 +216,8 @@ class Agent:
                     proposals.append(result["proposal"])
                 steps.append(AgentStep(name, args, result))
                 self._log("tool_call", {"tool": name, "args": args, "result": result})
-                messages.append({"role": "tool", "content": json.dumps(result, ensure_ascii=False, default=str),
+                messages.append({"role": "tool", "content": json.dumps(result, ensure_ascii=False, default=str,
+                                                                        separators=self.separators),
                                  "tool_name": name})
         self._log("agent_gave_up", {"task": task, "tool_calls": len(steps), "max_rounds": self.max_rounds})
         return AgentResult("", steps, proposals, False)

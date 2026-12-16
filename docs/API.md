@@ -77,6 +77,7 @@ before doing anything else). Changing a line after the shadow post moves the bat
 | GET | `/teach/tool-examples` | | the worked examples that teach the agent its tools |
 | POST | `/companies/{id}/ask` | `{question}` | `{answer, steps: [{tool, args, result}], proposals, finished}` |
 | POST | `/companies/{id}/chat` | `{question, history?: [{role, content}]}` | Ask Entryloc (read-only): `{answer, finished, seconds, unverified_figures[], sources: [{statement_id, file}], steps[], model}`. Figures in the answer that no tool returned are listed in `unverified_figures` |
+| POST | `/companies/{id}/chat/warm-up` | | 202; the model reads the chat's fixed prompt in the background, so the first question is faster (the app calls it when the chat opens) |
 | GET | `/audit?limit=&offset=` | | audit entries |
 | GET | `/audit/verify` | | `{ok, problems}` (hash chain intact?) |
 

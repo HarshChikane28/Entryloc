@@ -193,6 +193,7 @@ export const api = {
   health: () => call<Health>("GET", "/health"),
   chat: (companyId: number, question: string, history: Array<{ role: string; content: string }>) =>
     call<ChatAnswer>("POST", `/companies/${companyId}/chat`, { question, history }),
+  chatWarmUp: (companyId: number) => call<{ started: boolean }>("POST", `/companies/${companyId}/chat/warm-up`),
   model: () => call<ModelInfo>("GET", "/model"),
   serverModels: (provider: string, url: string) =>
     call<{ provider: string; url: string; running: boolean; models: string[]; error?: string }>(

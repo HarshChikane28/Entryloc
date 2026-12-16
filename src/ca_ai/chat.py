@@ -5,6 +5,12 @@ change anything: every tool here is "read" or "compute" (a test checks this). An
 appears in no tool result and not in the question is flagged as unverified, so a made-up number can't pass
 as a fact.
 
+Speed (measured 2026-12-16, Ministral 3 8B on 4 CPU cores): reading the prompt runs at about 11 tokens/s and
+writing at about 4, so the prompt is kept stable for Ollama's prompt cache. Ministral's template puts the tool list
+just before the last user message, so earlier turns go inside the new question (not as separate messages): the
+system prompt and tool list then stay the same from question to question and are read once. warm_up() reads them
+before the first question; results are compact JSON; answers are short.
+
 Step (b) of the feature, search and summaries over the client's documents, starts here with the statements
 Entryloc holds (find_entries, statement_summary). It searches words, not meaning; a local embedding index
 can come later if this isn't enough.
@@ -35,6 +41,7 @@ MAX_HISTORY = 8      # earlier chat turns sent with a question
 MAX_TURN_CHARS = 2000
 MAX_ROWS = 20        # rows a tool returns at most; totals always cover every match
 CHAT_ROUNDS = 5
+ANSWER_TOKENS = 300
 
 CHAT_SYSTEM = (
     "You are Ask Entryloc, the assistant inside Entryloc, an app that turns a client's bank statements into "
@@ -48,7 +55,9 @@ CHAT_SYSTEM = (
     "to do it.\n"
     "- Say which statement (its number and file) and which lines an answer comes from.\n"
     "- Dates are YYYY-MM-DD. Use the calculate tool for any arithmetic the other tools don't do.\n"
-    "- Answer briefly in plain text: a sentence or two, or a short list with '-' at the start of each line. "
+    "- For what was paid to or received from someone, or for something (electricity, rent, a party), use "
+    "find_entries or ledger_totals, never statement_summary.\n"
+    "- Answer in plain text, at most three short lines, or a short list with '-' at the start of each line. "
     "No Markdown, no tables."
 )
 
@@ -171,7 +180,7 @@ def _line_state(ln: BatchLine) -> str:
 
 
 def _row(batch: Batch, ln: BatchLine) -> dict:
-    return {"statement_id": batch.id, "file": batch.source_file, "line_no": ln.line_no, "date": ln.date.isoformat(),
+    return {"statement_id": batch.id, "line_no": ln.line_no, "date": ln.date.isoformat(),
             "narration": ln.narration, "withdrawal": _money(ln.debit) if ln.debit > 0 else "",
             "deposit": _money(ln.credit) if ln.credit > 0 else "", "ledger": ln.ledger or "", "state": _line_state(ln)}
 
@@ -253,7 +262,9 @@ class ChatData:
                 continue
             hits.append((b, ln))
         hits.sort(key=lambda h: (h[1].date, h[0].id, h[1].line_no))
-        return {"matches": [_row(b, ln) for b, ln in hits[:MAX_ROWS]], "total_matches": len(hits),
+        shown = hits[:MAX_ROWS]
+        return {"matches": [_row(b, ln) for b, ln in shown], "total_matches": len(hits),
+                "files": {b.id: b.source_file for b, _ in shown},
                 "shown": min(len(hits), MAX_ROWS),
                 "total_withdrawals": _money(sum((ln.debit for _, ln in hits), Decimal(0))),
                 "total_deposits": _money(sum((ln.credit for _, ln in hits), Decimal(0)))}
@@ -295,7 +306,9 @@ class ChatData:
                 "reviewed_lines": sum(bool(ln.reviewed_by) for ln in lines),
                 "by_rule": sum(ln.source == "rule" for ln in lines), "by_name": sum(ln.source == "name" for ln in lines),
                 "by_model": sum(ln.source == "model" for ln in lines), "left_for_ca": len(left),
-                "top_ledgers": top, "lines_left_for_ca": [_row(b, ln) for ln in left[:10]],
+                "five_biggest_ledgers": top,
+                "note": "Only the five biggest ledgers are listed; use find_entries or ledger_totals for any other.",
+                "lines_left_for_ca": [_row(b, ln) for ln in left[:10]],
                 "import_problems": b.import_problems[:5], "approved_by": b.approved_by or ""}
 
     def search_activity(self, a: ActivityArgs) -> dict:
@@ -354,13 +367,15 @@ class ChatData:
             Tool("list_statements", "List the client's bank statements in Entryloc: number, file, dates, totals and "
                  "status. Use it to find a statement, e.g. the March statement.", ListStatementsArgs,
                  self.list_statements, effect="read"),
-            Tool("find_entries", "Find statement lines by words in the narration, ledger, dates, amount or direction. "
-                 "Returns up to 20 lines and the count and totals of every match.", FindEntriesArgs,
+            Tool("find_entries", "Find statement lines by words in the narration (a payee, 'electricity', 'rent'), "
+                 "ledger, dates, amount or direction. Use it for what was paid to or received from someone or for "
+                 "something. Returns up to 20 lines plus the count and totals of every match.", FindEntriesArgs,
                  self.find_entries, effect="read"),
             Tool("ledger_totals", "Total withdrawals and deposits per ledger, optionally for one ledger, a date "
                  "range or one statement.", LedgerTotalsArgs, self.ledger_totals, effect="read"),
-            Tool("statement_summary", "Summary of one statement: status, dates, totals, how far the review is, top "
-                 "ledgers and the lines left for the CA.", StatementArgs, self.statement_summary, effect="read"),
+            Tool("statement_summary", "Overview of one statement: status, dates, totals, how far the review is, the "
+                 "five biggest ledgers and the lines left for the CA. Not for a particular payee or expense.",
+                 StatementArgs, self.statement_summary, effect="read"),
             Tool("search_activity", "Search the activity log (reviews, approvals, postings, model changes) for this "
                  "client, newest first.", ActivityArgs, self.search_activity, effect="read"),
             Tool("learned_rules", "The rules Entryloc has learned from the CA's decisions for this client.",
@@ -428,17 +443,38 @@ def clean_history(history: Sequence[dict] | None) -> list[dict]:
     return turns[-MAX_HISTORY:]
 
 
+def with_history(question: str, turns: Sequence[dict]) -> str:
+    """Earlier turns go inside the new question, so the system prompt and tool list before it stay cached."""
+    if not turns:
+        return question
+    lines = [f"{'User' if t['role'] == 'user' else 'Entryloc'}: {t['content']}" for t in turns]
+    return "Earlier in this conversation:\n" + "\n".join(lines) + f"\n\nNew question: {question}"
+
+
+def warm_up(llm: LLM, data: ChatData) -> bool:
+    """Send the chat's fixed prompt (system prompt + tool list) once, so the model server has read and cached it
+    before the first question. Returns False if the model didn't answer; never raises."""
+    registry = ToolRegistry(data.tools())
+    try:
+        llm.chat([{"role": "system", "content": CHAT_SYSTEM}, {"role": "user", "content": "Reply: ok"}],
+                 tools=registry.schemas(), max_tokens=1)
+        return True
+    except Exception:  # a warm-up is only a head start
+        return False
+
+
 def run_chat(llm: LLM, data: ChatData, question: str, history: Sequence[dict] | None = None,
              audit: AuditLog | None = None, examples: Sequence[ToolExample] = (), today: date | None = None) -> dict:
     turns = clean_history(history)
     registry = ToolRegistry(data.tools())
     assert all(t.effect in ("read", "compute") for t in (registry.get(n) for n in registry.names())), \
         "the chat may only read"
-    agent = Agent(llm, registry, audit, examples, max_rounds=CHAT_ROUNDS, system=CHAT_SYSTEM, max_tokens=500)
+    agent = Agent(llm, registry, audit, examples, max_rounds=CHAT_ROUNDS, system=CHAT_SYSTEM,
+                  max_tokens=ANSWER_TOKENS, compact=True)
     context = (f"Client: {data.company.name}. Today's date: {(today or date.today()).isoformat()}. "
                f"Statements in Entryloc for this client: {len(data._batches())}.")
     started = time.monotonic()
-    result = agent.run(question, context=context, history=turns)
+    result = agent.run(with_history(question, turns), context=context)
     seconds = round(time.monotonic() - started, 1)
     results = [s.result for s in result.steps]
     sources: dict[int, str] = {}
@@ -447,6 +483,9 @@ def run_chat(llm: LLM, data: ChatData, question: str, history: Sequence[dict] | 
         if isinstance(node, dict):
             if isinstance(node.get("statement_id"), int) and node.get("file"):
                 sources.setdefault(node["statement_id"], node["file"])
+            if isinstance(node.get("files"), dict):
+                for sid, name in node["files"].items():
+                    sources.setdefault(int(sid), name)
             for v in node.values():
                 collect(v)
         elif isinstance(node, list):

@@ -13,7 +13,7 @@ from typing import Sequence
 from . import __version__
 from .agent import Agent, ToolExample, ToolRegistry, load_examples
 from .audit import AuditLog
-from .chat import ChatData, run_chat
+from .chat import ChatData, run_chat, warm_up
 from .checks import Check, run_checks
 from .config import EgressBlocked, Settings
 from .ledgers import Ledger, clean_ledgers
@@ -86,6 +86,8 @@ class Service:
         c = choice or self.model_choice
         if c["provider"] != "ollama" and self.settings.model_api_key:
             kwargs.setdefault("api_key", self.settings.model_api_key)
+        if c["provider"] == "ollama":
+            kwargs.setdefault("keep_alive", self.settings.model_keep_alive)
         return make_llm(c["provider"], c["url"], c["model"], **kwargs)
 
     def _model_choice_in(self, provider: str, url: str | None, model: str) -> dict:
@@ -753,3 +755,10 @@ class Service:
             return run_chat(self.llm, data, question.strip(), history, self.audit)
         except LLMError as e:
             raise WorkflowError(f"The AI model didn't answer: {e}", 503) from None
+
+    def chat_warm_up(self, company_id: int) -> bool:
+        """Have the model read the chat's fixed prompt now, so the first question doesn't wait for it."""
+        if self.llm is None:
+            return False
+        company = self._company(company_id)
+        return warm_up(self.llm, ChatData(self.store, self.audit, self.memory, company, self.model_info))
