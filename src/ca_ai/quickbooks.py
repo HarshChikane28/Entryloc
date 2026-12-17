@@ -57,6 +57,10 @@ ACCOUNT_TYPES = ["Bank", "Other Current Asset", "Fixed Asset", "Other Asset", "A
 NEEDS_PARTY = {"Accounts Receivable": "Customer", "Accounts Payable": "Vendor"}
 
 
+RECONNECT = ("Connect it again: in Entryloc, Clients, Add client, Connect a QuickBooks company "
+             "(or run: python -m ca_ai qb connect)")
+
+
 class QuickBooksError(RuntimeError):
     def __init__(self, message: str, problems: Sequence[str] = ()):
         super().__init__(message)
@@ -225,13 +229,13 @@ class OAuth:
     def access_token(self, realm_id: str, force_refresh: bool = False) -> str:
         tok = self.store.get(realm_id)
         if not tok:
-            raise QuickBooksError(f"company {realm_id} isn't connected", ["Run: python -m ca_ai qb connect"])
+            raise QuickBooksError(f"company {realm_id} isn't connected", [RECONNECT])
         if tok["environment"] != self.keys.environment:
             raise QuickBooksError(f"company {realm_id} was connected with {tok['environment']} keys")
         if not force_refresh and tok["access_expires_at"] - time.time() > 120:
             return tok["access_token"]
         if tok["refresh_expires_at"] <= time.time():
-            raise QuickBooksError("the QuickBooks connection has expired", ["Run: python -m ca_ai qb connect"])
+            raise QuickBooksError("the QuickBooks connection has expired", [RECONNECT])
         answer = self._token_call({"grant_type": "refresh_token", "refresh_token": tok["refresh_token"]})
         self.store.save(realm_id, self.keys.environment, answer)
         return answer["access_token"]
@@ -293,7 +297,12 @@ def connect_by_paste(oauth: OAuth, read_input: Callable[[str], str] = input,
     open_browser(oauth.authorize_url(state))
     pasted = read_input("After you click Connect, copy the whole address from the browser's address bar and paste "
                         "it here (use it within a few minutes): ").strip()
-    url = urllib.parse.urlparse(pasted)
+    return finish_from_address(oauth, pasted, state)
+
+
+def finish_from_address(oauth: OAuth, pasted: str, state: str) -> str:
+    """The address the browser landed on after Connect (?code=&state=&realmId=) → tokens saved. Returns the realmId."""
+    url = urllib.parse.urlparse(pasted.strip())
     if f"{url.scheme}://{url.netloc}{url.path}".rstrip("/") != oauth.keys.redirect_uri.rstrip("/"):
         raise QuickBooksError("that address isn't the app's redirect page", [f"expected {oauth.keys.redirect_uri}?code=…"])
     got = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}

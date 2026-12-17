@@ -83,6 +83,10 @@ class LedgerIn(BaseModel):
     group: str = ""
 
 
+class QuickBooksAddressIn(BaseModel):
+    address: str
+
+
 class LedgersIn(BaseModel):
     ledgers: list[LedgerIn]
 
@@ -401,6 +405,22 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
         except (TableError, LedgerFileError) as e:
             raise WorkflowError(str(e)) from None
         return svc.set_ledgers(company_id, ledgers, source=f"file {file.filename}")
+
+    @app.post("/quickbooks/connect")
+    def quickbooks_connect():
+        return svc.start_quickbooks_connect(actor=f"ca:{CURRENT_USER.get().display_name}")
+
+    @app.get("/quickbooks/connect")
+    def quickbooks_connect_status():
+        return svc.quickbooks_connect_status()
+
+    @app.post("/quickbooks/connect/finish")
+    def quickbooks_connect_finish(body: QuickBooksAddressIn):
+        return svc.finish_quickbooks_connect(body.address, actor=f"ca:{CURRENT_USER.get().display_name}")
+
+    @app.delete("/quickbooks/connections/{realm_id}")
+    def quickbooks_disconnect(realm_id: str):
+        return svc.disconnect_quickbooks(realm_id, actor=f"ca:{CURRENT_USER.get().display_name}")
 
     @app.post("/companies/{company_id}/ledgers/sync")
     def sync_ledgers(company_id: int):

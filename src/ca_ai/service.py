@@ -47,12 +47,17 @@ QB_GROUP = {
 }
 
 
-def default_quickbooks_client(realm_id: str) -> "qb.QuickBooksClient":
-    """The QuickBooks company connected on this PC (`python -m ca_ai qb connect`). Sandbox companies only for now."""
+def default_quickbooks_oauth() -> "qb.OAuth":
+    """Sign-in with Intuit using the app keys on this PC (~/.entryloc/quickbooks-app.json). Sandbox only for now."""
     keys = qb.AppKeys.load()
     if keys.environment != "sandbox":
-        raise qb.QuickBooksError("Entryloc posts to QuickBooks sandbox companies only in this version")
-    return qb.QuickBooksClient(qb.OAuth(keys, qb.TokenStore()), realm_id)
+        raise qb.QuickBooksError("Entryloc works with QuickBooks sandbox companies only in this version")
+    return qb.OAuth(keys, qb.TokenStore())
+
+
+def default_quickbooks_client(realm_id: str) -> "qb.QuickBooksClient":
+    """A QuickBooks company connected on this PC."""
+    return qb.QuickBooksClient(default_quickbooks_oauth(), realm_id)
 
 
 class WorkflowError(Exception):
@@ -79,6 +84,11 @@ class Service:
         self.users = Users(store.connect)
         self.tool_examples = list(tool_examples)
         self.quickbooks = default_quickbooks_client  # realm id → QuickBooksClient; tests swap in a fake
+        self.quickbooks_oauth = default_quickbooks_oauth  # for connecting a company from the app
+        self.open_browser = None  # None: the PC's default browser
+        self._qb_connect: dict = {"status": "idle"}
+        import threading
+        self._qb_lock = threading.Lock()
         self.model_choice = self._saved_model_choice() or self._env_model_choice()
 
     @classmethod
@@ -286,7 +296,72 @@ class Service:
             raise WorkflowError(f"couldn't read the QuickBooks connections on this PC: {e}", 503) from None
         clients = {c.quickbooks_realm: c.id for c in self.store.list_companies() if c.quickbooks_realm}
         return {"connected": [{**c, "client_id": clients.get(c["realm_id"])} for c in connected],
-                "how_to_connect": "In PowerShell, in Entryloc's folder: .venv\\Scripts\\python -m ca_ai qb connect"}
+                "how_to_connect": "Press Connect a QuickBooks company and sign in on Intuit's page."}
+
+    # ---- connecting a QuickBooks company from the app (Intuit's own sign-in page, in the PC's browser)
+    def _qb_connected(self, oauth, realm: str, actor: str) -> None:
+        name = qb.QuickBooksClient(oauth, realm).company_name()
+        self.audit.append(actor, "quickbooks_connected", {"realm_id": realm, "company": name,
+                                                          "environment": oauth.keys.environment})
+        self._qb_connect.update(status="connected", realm_id=realm, company=name)
+
+    def start_quickbooks_connect(self, actor: str) -> dict:
+        """Opens Intuit's sign-in page in this PC's browser. With a redirect to this PC, Entryloc catches the answer
+        itself (status goes from waiting to connected); otherwise the user pastes the address the browser lands on."""
+        import secrets
+        import threading
+        import webbrowser
+        with self._qb_lock:
+            if self._qb_connect.get("status") == "waiting":
+                raise WorkflowError("a QuickBooks sign-in is already open: finish or close it first", 409)
+            try:
+                oauth = self.quickbooks_oauth()
+            except qb.QuickBooksError as e:
+                raise WorkflowError(f"QuickBooks: {e}", 409, e.problems) from None
+            browser = self.open_browser or webbrowser.open
+            if not oauth.keys.catches_locally:
+                state = secrets.token_urlsafe(24)
+                self._qb_connect = {"status": "waiting", "mode": "paste", "state": state, "oauth": oauth}
+                browser(oauth.authorize_url(state))
+                return self.quickbooks_connect_status()
+            self._qb_connect = {"status": "waiting", "mode": "local"}
+
+        def run() -> None:
+            try:
+                realm = qb.connect_in_browser(oauth, timeout_s=300, open_browser=browser)
+                self._qb_connected(oauth, realm, actor)
+            except (qb.QuickBooksError, OSError) as e:
+                problems = list(getattr(e, "problems", []))
+                self._qb_connect.update(status="failed", error=str(e) + "".join(f" ({p})" for p in problems))
+        threading.Thread(target=run, daemon=True, name="quickbooks-connect").start()
+        return self.quickbooks_connect_status()
+
+    def finish_quickbooks_connect(self, address: str, actor: str) -> dict:
+        """Paste mode: the address from the browser's address bar after Connect."""
+        c = self._qb_connect
+        if c.get("status") != "waiting" or c.get("mode") != "paste":
+            raise WorkflowError("no QuickBooks sign-in is waiting for an address; start again", 409)
+        try:
+            realm = qb.finish_from_address(c["oauth"], address, c["state"])
+            self._qb_connected(c["oauth"], realm, actor)
+        except qb.QuickBooksError as e:
+            raise WorkflowError(f"QuickBooks: {e}", 400, e.problems) from None
+        return self.quickbooks_connect_status()
+
+    def quickbooks_connect_status(self) -> dict:
+        return {k: v for k, v in self._qb_connect.items() if k in ("status", "mode", "realm_id", "company", "error")}
+
+    def disconnect_quickbooks(self, realm_id: str, actor: str) -> dict:
+        """Revokes Entryloc's access to a QuickBooks company and forgets its tokens. Not while a client uses it."""
+        used = [c.name for c in self.store.list_companies() if c.quickbooks_realm == realm_id]
+        if used:
+            raise WorkflowError(f"the client {used[0]!r} keeps its books in this QuickBooks company", 409)
+        oauth = self._qb_call(self.quickbooks_oauth)
+        if not oauth.store.get(realm_id):
+            raise WorkflowError("that QuickBooks company isn't connected on this PC", 404)
+        self._qb_call(oauth.disconnect, realm_id)
+        self.audit.append(actor, "quickbooks_disconnected", {"realm_id": realm_id})
+        return self.quickbooks_connections()
 
     def set_voucher_numbering(self, company_id: int, choice: str, reviewer: str) -> dict:
         """The CA chooses how this client's vouchers are numbered (numbering.CHOICES)."""

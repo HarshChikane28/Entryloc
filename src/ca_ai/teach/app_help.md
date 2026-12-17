@@ -2,7 +2,8 @@
 Entryloc turns a client's bank statement into Tally entries. The AI model suggests a ledger for each line, code
 builds the entries and checks them, the entries go to a copy of the client's company in Tally first, and nothing
 reaches the real books until a person approves. The steps: import the statement, let the model map it, review
-the sheet, post to the copy company, approve, then post to the real books.
+the sheet, post to the copy company, approve, then post to the real books. QuickBooks clients work the same way,
+except that Entryloc checks the entries with QuickBooks instead of a copy company (see QuickBooks clients).
 
 # Importing a bank statement
 Open Statements, pick the client, choose the bank ledger and upload the bank's CSV or Excel export. Entryloc finds
@@ -45,14 +46,30 @@ use and whether it is answering, and lets you switch to another model on any mod
 llama.cpp, LM Studio, vLLM, LocalAI). Model servers on other computers are refused. On a PC without a graphics card
 an answer can take from several seconds to a minute.
 
-# Cloud AI (Claude, ChatGPT, Grok)
-Connecting cloud AI services such as Claude, ChatGPT or Grok is planned, as a choice for offices that prefer
-convenience, with the local model as a fail-safe. It is not available yet: today every model runs on this PC and
-client data does not leave the office.
+# QuickBooks clients
+Choose QuickBooks after signing in. To add a client, press Add client; if its QuickBooks company isn't connected yet,
+press Connect a QuickBooks company, sign in on Intuit's page in the browser, choose the company and click Connect.
+Entryloc never sees the QuickBooks password. Then press Read from QuickBooks on Clients & ledgers: the client's chart of accounts
+becomes its ledger list (inactive accounts are left out). Import and review statements as for a Tally client. Then
+press Check with QuickBooks: Entryloc builds every entry against the client's QuickBooks accounts and lists any
+problem, but sends nothing. After you approve, Post to QuickBooks creates one journal entry per line, numbered EL
+followed by a code for this PC, the statement and the line, and reads each one back to confirm it. A line is never
+posted twice: if some lines fail, the others are kept and Post the rest sends only what is missing. For now Entryloc
+works with Intuit's test (sandbox) companies only. Not supported yet: VAT codes on a line, and customers or
+suppliers on Accounts Receivable or Accounts Payable lines (the check tells you which lines need them).
+
+# Claude, ChatGPT and Grok
+Claude: a read-only Claude plugin can read this PC's Entryloc data (clients, statements, checks, activity log). It
+can't post, approve or change anything. To connect it, click your name (top right), then Connected tools, then
+Connect the Claude plugin on this PC; you can revoke the key there at any time. What Claude reads is sent to
+Anthropic, the company that makes Claude, so use it only where that's allowed for the client. ChatGPT and Grok
+connections are planned for later. The AI that maps statement lines is always the model on the AI model screen.
 
 # Privacy
-Entryloc talks only to programs on this PC: the AI model server and TallyPrime. The database and the activity log
-are stored on this PC. Nothing is sent to the makers of Entryloc.
+Entryloc talks only to programs on this PC: the AI model server and TallyPrime. QuickBooks clients are the
+exception: their books live in Intuit's QuickBooks, so Entryloc talks to QuickBooks for them. If you connect the
+Claude plugin, what Claude reads goes to Anthropic. The database and the activity log are stored on this PC.
+Nothing is sent to the makers of Entryloc.
 
 # Asking Entryloc (this chat)
 The chat answers questions about the client's statements, entries, ledger totals, learned rules and the activity

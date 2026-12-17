@@ -165,6 +165,8 @@ def make_service(tmp_path):
         settings = Settings(data_dir=tmp_path, tally_educational_mode=educational_mode)
         svc = Service(settings, Store(settings.db_path), AuditLog(settings.audit_path), llm, tally, tool_examples)
         svc.quickbooks = _no_quickbooks  # tests never touch the QuickBooks connection on this PC
+        svc.quickbooks_oauth = lambda: _no_quickbooks("(sign-in)")
+        svc.open_browser = lambda url: None
         return svc
     return make
 
