@@ -91,7 +91,10 @@ def test_app_help_finds_the_right_section():
     assert d.app_help(HelpArgs(question="what is the copy company?"))["sections"][0]["title"] == \
         "The copy company and posting"
     cloud = d.app_help(HelpArgs(question="can I use ChatGPT or Claude?"))["sections"][0]
-    assert cloud["title"].startswith("Cloud AI") and "not available yet" in cloud["text"]
+    assert cloud["title"] == "Claude, ChatGPT and Grok" and "read-only Claude plugin" in cloud["text"]
+    assert "planned" in cloud["text"]
+    qb = d.app_help(HelpArgs(question="how do I post to QuickBooks?"))["sections"][0]
+    assert "QuickBooks" in qb["title"] and "journal entry" in qb["text"]
     assert d.app_help(HelpArgs(question="zzz"))["sections"][0]["title"] == "How Entryloc works"
 
 

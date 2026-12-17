@@ -191,9 +191,23 @@ Entryloc comes set up for Ministral 3 8B. (Developers can switch to another mode
 
 ### QuickBooks clients
 Choose **QuickBooks** after signing in. A QuickBooks client is added by picking a QuickBooks company already
-connected on this PC (to connect one, run `.venv\Scripts\python -m ca_ai qb connect` and sign in on Intuit's own
-page; sandbox companies only for now). Upload its chart of accounts as CSV or Excel, then import and review its
-statements as for a Tally client. Posting the entries to QuickBooks from the app comes in a later version.
+connected on this PC. To connect one, press **Connect a QuickBooks company** in that window: Intuit's own sign-in
+page opens in your browser; sign in, choose the company and click **Connect** (Entryloc never sees your QuickBooks
+password). Sandbox companies only for now; the PC needs Entryloc's Intuit app keys (see the developer guide). Then:
+1. **Clients & ledgers → Read from QuickBooks.** The client's chart of accounts becomes its ledger list.
+2. Upload and review the statement as for a Tally client. Choose the client's bank account in QuickBooks.
+3. **Check with QuickBooks.** Entryloc builds every entry against the client's QuickBooks accounts and lists any
+   problem. Nothing is sent.
+4. **Approve**, then **Post to QuickBooks.** Each line becomes a journal entry numbered `EL…`, and Entryloc reads it
+   back from QuickBooks to confirm it. A line is never posted twice; if some fail, **Post the rest** sends only those.
+
+Not supported yet: VAT codes on a line, and customers or suppliers on Accounts Receivable/Payable lines.
+
+### Using Entryloc from Claude
+A read-only Claude plugin can read Entryloc's data on this PC (clients, statements, checks, activity log). It can't
+post, approve or change anything. To connect it: click your name (top right) → **Connected tools** → **Connect the
+Claude plugin on this PC**. Revoke the key there at any time. What Claude reads is sent to Anthropic, Claude's maker,
+so use it only where that's allowed for the client. ChatGPT and Grok connections are planned for later.
 
 ---
 

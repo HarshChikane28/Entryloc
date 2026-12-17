@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Ledger, type NumberingChoice, type QuickBooksConnection } from "../api";
+import { api, type Ledger, type NumberingChoice, type QuickBooksConnection, type QuickBooksSignIn } from "../api";
 import { BOOKS, useApp } from "../context";
 import { Badge, ErrorBox, Modal } from "../components/ui";
 
@@ -146,15 +146,31 @@ function AddQuickBooksClient({ onClose, onAdded }: { onClose: () => void; onAdde
   const [name, setName] = useState("");
   const [realm, setRealm] = useState("");
   const [conns, setConns] = useState<QuickBooksConnection[] | null>(null);
-  const [how, setHow] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const [signIn, setSignIn] = useState<QuickBooksSignIn | null>(null);
+  const [address, setAddress] = useState("");
+  const loadConns = (pick?: string) => api.quickbooksConnections().then((q) => {
+    setConns(q.connected);
+    const free = q.connected.filter((c) => c.client_id === null);
+    const chosen = free.find((c) => c.realm_id === pick) ?? free[0]; if (chosen) setRealm(chosen.realm_id);
+  }).catch((e) => { setConns([]); setError(e); });
+  useEffect(() => { loadConns(); }, []);
+  // While Intuit's page is open in the browser, ask the engine every 2 s whether the sign-in has come back.
   useEffect(() => {
-    api.quickbooksConnections().then((q) => {
-      setConns(q.connected); setHow(q.how_to_connect);
-      const free = q.connected.find((c) => c.client_id === null); if (free) setRealm(free.realm_id);
-    }).catch((e) => { setConns([]); setError(e); });
-  }, []);
+    if (signIn?.status !== "waiting" || signIn.mode !== "local") return;
+    const t = setInterval(async () => {
+      try {
+        const s = await api.quickbooksConnectStatus(); setSignIn(s);
+        if (s.status === "connected") { await loadConns(s.realm_id); }
+      } catch (e) { setError(e); }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [signIn?.status, signIn?.mode]);
+  const connect = async () => {
+    setError(null); setAddress("");
+    try { setSignIn(await api.quickbooksConnect()); } catch (e) { setError(e); }
+  };
   const free = (conns ?? []).filter((c) => c.client_id === null);
   return (
     <Modal title="Add a QuickBooks client" onClose={onClose} actions={<>
@@ -169,13 +185,28 @@ function AddQuickBooksClient({ onClose, onAdded }: { onClose: () => void; onAdde
         {conns === null ? <p className="muted small">Looking for connected QuickBooks companies…</p> : free.length === 0 ? (
           <div className="warn-box small">
             <b>{conns.length ? "Every connected QuickBooks company is already a client." : "No QuickBooks company is connected on this PC yet."}</b>
-            <div style={{ marginTop: 6 }}>Connect one first (you sign in on Intuit's own page):</div>
-            <div className="mono" style={{ marginTop: 4 }}>{how}</div>
+            <div style={{ marginTop: 6 }}>Connect one first: you sign in on Intuit's own page, and Entryloc never sees your QuickBooks password.</div>
           </div>) : (
           <label className="field"><span>QuickBooks company</span>
             <select className="text" value={realm} onChange={(e) => setRealm(e.target.value)}>
               {free.map((c) => <option key={c.realm_id} value={c.realm_id}>Company {c.realm_id} ({c.environment})</option>)}
             </select></label>)}
+        {signIn?.status === "waiting" && signIn.mode === "local" && (
+          <div className="note-box small">Intuit's sign-in page is open in your browser. Sign in, choose the company and click <b>Connect</b>.
+            This window updates by itself. <span className="muted">(Waiting up to 5 minutes.)</span></div>)}
+        {signIn?.status === "waiting" && signIn.mode === "paste" && (
+          <div className="note-box small stack">
+            <div>Intuit's sign-in page is open in your browser. Sign in, choose the company and click <b>Connect</b>. Then copy the whole address from the browser's address bar and paste it here:</div>
+            <input className="text mono" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://…?code=…&state=…&realmId=…" />
+            <button className="btn primary small" disabled={!address.trim()} onClick={async () => {
+              setError(null);
+              try { const s = await api.quickbooksConnectFinish(address.trim()); setSignIn(s); await loadConns(s.realm_id); } catch (e) { setError(e); }
+            }}>Finish connecting</button>
+          </div>)}
+        {signIn?.status === "connected" && <div className="ok-box small">✓ Connected: <b>{signIn.company}</b> (company {signIn.realm_id}). It's chosen above.</div>}
+        {signIn?.status === "failed" && <div className="error-box small"><b>QuickBooks didn't connect.</b> {signIn.error}</div>}
+        {signIn?.status !== "waiting" && (
+          <button className="btn secondary small" onClick={connect}>Connect a QuickBooks company</button>)}
         <p className="small muted">Statements for this client are imported and reviewed here like a Tally client's. Instead of a copy company, Entryloc checks every entry with QuickBooks first; after you approve, it posts them as journal entries.</p>
         <ErrorBox error={error} />
       </div>

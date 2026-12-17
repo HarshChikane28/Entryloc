@@ -60,6 +60,14 @@ export type User = { id: number; username: string; display_name: string };
 export type UserRow = User & { created_at: string; created_by: string | null };
 export type AccessKey = { id: number; name: string; created_at: string; last_used: string | null };
 export type NewAccessKey = { key: string; id: number; name: string; saved_to: string | null };
+export type QuickBooksSignIn = {
+  status: "idle" | "waiting" | "connected" | "failed";
+  mode?: "local" | "paste";
+  realm_id?: string;
+  company?: string;
+  error?: string;
+};
+
 export type QuickBooksConnection = {
   realm_id: string;
   environment: string;
@@ -251,6 +259,9 @@ export const api = {
   changePassword: (old_password: string, new_password: string) =>
     call<{ changed: boolean }>("POST", "/users/me/password", { old_password, new_password }),
   quickbooksConnections: () => call<{ connected: QuickBooksConnection[]; how_to_connect: string }>("GET", "/quickbooks/connections"),
+  quickbooksConnect: () => call<QuickBooksSignIn>("POST", "/quickbooks/connect"),
+  quickbooksConnectStatus: () => call<QuickBooksSignIn>("GET", "/quickbooks/connect"),
+  quickbooksConnectFinish: (address: string) => call<QuickBooksSignIn>("POST", "/quickbooks/connect/finish", { address }),
   chat: (companyId: number, question: string, history: Array<{ role: string; content: string }>) =>
     call<ChatAnswer>("POST", `/companies/${companyId}/chat`, { question, history }),
   chatWarmUp: (companyId: number) => call<{ started: boolean }>("POST", `/companies/${companyId}/chat/warm-up`),

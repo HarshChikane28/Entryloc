@@ -164,3 +164,84 @@ def test_api_reads_accounts_checks_and_posts(qb_setup, tmp_path):
     r = client.post(f"/batches/{b}/post-live", json={"confirm": True}).json()
     assert r["status"] == "posted" and r["live_result"]["company"] == "Sandbox Company_UK_1"
     assert json.dumps(r).count("access-") == 0  # no token ever in an answer
+
+
+# ---- connecting a QuickBooks company from the app
+
+def _free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_connect_from_the_app_catches_intuits_answer_on_this_pc(make_service, tmp_path):
+    import threading
+    import time
+    import urllib.parse
+    import urllib.request
+    port, fake = _free_port(), FakeIntuit()
+    keys = qb.AppKeys("client-abc", "secret-xyz", redirect_uri=f"http://localhost:{port}/quickbooks/callback")
+    store = qb.TokenStore(tmp_path / "tokens.json")
+    svc = make_service()
+    svc.quickbooks_oauth = lambda: qb.OAuth(keys, store, fake)
+    opened = []
+
+    def browser(url):  # stands in for the person signing in on Intuit's page and clicking Connect
+        opened.append(url)
+        state = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["state"][0]
+        back = f"http://127.0.0.1:{port}/quickbooks/callback?code=c-1&state={state}&realmId=4620"
+        threading.Thread(target=lambda: urllib.request.urlopen(back, timeout=10).read(), daemon=True).start()
+    svc.open_browser = browser
+    assert svc.start_quickbooks_connect("ca:Jane Smith")["status"] == "waiting"
+    for _ in range(100):
+        if svc.quickbooks_connect_status()["status"] != "waiting":
+            break
+        time.sleep(0.05)
+    status = svc.quickbooks_connect_status()
+    assert status == {"status": "connected", "mode": "local", "realm_id": "4620", "company": "Sandbox Company_UK_1"}
+    assert opened and opened[0].startswith(qb.AUTH_URL)
+    assert store.get("4620")["refresh_token"] == "refresh-1"
+    assert "access-" not in json.dumps(status)  # no token in the answer
+    assert [e for e in svc.audit.entries() if e["action"] == "quickbooks_connected"][-1]["details"]["realm_id"] == "4620"
+
+
+def test_connect_by_pasting_the_address_and_disconnect(make_service, tmp_path):
+    import urllib.parse
+    fake = FakeIntuit()
+    keys = qb.AppKeys("client-abc", "secret-xyz", redirect_uri=qb.INTUIT_PLAYGROUND_REDIRECT)
+    store = qb.TokenStore(tmp_path / "tokens.json")
+    svc = make_service()
+    svc.quickbooks_oauth = lambda: qb.OAuth(keys, store, fake)
+    opened = []
+    svc.open_browser = opened.append
+    assert svc.start_quickbooks_connect("ca:Jane Smith")["mode"] == "paste"
+    with pytest.raises(WorkflowError):
+        svc.start_quickbooks_connect("ca:Jane Smith")  # one sign-in at a time
+    state = urllib.parse.parse_qs(urllib.parse.urlparse(opened[0]).query)["state"][0]
+    with pytest.raises(WorkflowError):
+        svc.finish_quickbooks_connect(f"{qb.INTUIT_PLAYGROUND_REDIRECT}?code=c&state=wrong&realmId=77", "ca:Jane Smith")
+    done = svc.finish_quickbooks_connect(f"{qb.INTUIT_PLAYGROUND_REDIRECT}?code=c&state={state}&realmId=77", "ca:Jane Smith")
+    assert done["status"] == "connected" and done["realm_id"] == "77"
+    svc.create_company("Riverside Bakery Ltd", software="quickbooks", quickbooks_realm="77")
+    with pytest.raises(WorkflowError) as e:
+        svc.disconnect_quickbooks("77", "ca:Jane Smith")  # a client keeps its books there
+    assert "Riverside Bakery Ltd" in e.value.message and store.get("77")
+
+
+def test_disconnect_revokes_an_unused_company(make_service, tmp_path):
+    fake = FakeIntuit()
+    store = qb.TokenStore(tmp_path / "tokens.json")
+    oauth = qb.OAuth(qb.AppKeys("client-abc", "secret-xyz"), store, fake)
+    oauth.finish("code-1", "9130")
+    svc = make_service()
+    svc.quickbooks_oauth = lambda: oauth
+    svc.disconnect_quickbooks("9130", "ca:Jane Smith")
+    assert store.get("9130") is None and any(u.startswith(qb.REVOKE_URL) for _, u, *_ in fake.calls)
+
+
+def test_connect_without_app_keys_says_what_to_do(make_service):
+    svc = make_service()  # conftest: no QuickBooks keys in tests
+    with pytest.raises(WorkflowError) as e:
+        svc.start_quickbooks_connect("ca:Jane Smith")
+    assert e.value.status == 409 and svc.quickbooks_connect_status()["status"] == "idle"
