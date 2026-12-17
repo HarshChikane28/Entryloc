@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import __version__
+from . import quickbooks as qb
 from .agent import Agent, ToolExample, ToolRegistry, load_examples
 from .audit import AuditLog
 from .auth import Users
@@ -34,6 +35,24 @@ LOCKED = {"approved", "posted", "post_failed"}
 
 
 SOFTWARE = ("tally", "quickbooks")
+
+# A QuickBooks account type → the TallyPrime group with the same meaning, so mapping and checks work the same way.
+QB_GROUP = {
+    "Bank": "Bank Accounts", "Credit Card": "Bank OCC A/c", "Accounts Receivable": "Sundry Debtors",
+    "Accounts Payable": "Sundry Creditors", "Other Current Asset": "Current Assets", "Fixed Asset": "Fixed Assets",
+    "Other Asset": "Current Assets", "Other Current Liability": "Current Liabilities",
+    "Long Term Liability": "Loans (Liability)", "Equity": "Capital Account", "Income": "Sales Accounts",
+    "Other Income": "Indirect Incomes", "Cost of Goods Sold": "Purchase Accounts", "Expense": "Indirect Expenses",
+    "Other Expense": "Indirect Expenses",
+}
+
+
+def default_quickbooks_client(realm_id: str) -> "qb.QuickBooksClient":
+    """The QuickBooks company connected on this PC (`python -m ca_ai qb connect`). Sandbox companies only for now."""
+    keys = qb.AppKeys.load()
+    if keys.environment != "sandbox":
+        raise qb.QuickBooksError("Entryloc posts to QuickBooks sandbox companies only in this version")
+    return qb.QuickBooksClient(qb.OAuth(keys, qb.TokenStore()), realm_id)
 
 
 class WorkflowError(Exception):
@@ -59,6 +78,7 @@ class Service:
         self.memory = Memory(store)
         self.users = Users(store.connect)
         self.tool_examples = list(tool_examples)
+        self.quickbooks = default_quickbooks_client  # realm id → QuickBooksClient; tests swap in a fake
         self.model_choice = self._saved_model_choice() or self._env_model_choice()
 
     @classmethod
@@ -184,8 +204,9 @@ class Service:
     def _checks(self, batch: Batch, lines: Sequence[BatchLine] | None = None) -> list[Check]:
         lines = self.store.get_lines(batch.id) if lines is None else lines
         pending = [nl.name for nl in self.store.list_new_ledgers(batch.company_id, ["proposed"])]
+        tally = self._company(batch.company_id).software == "tally"  # TallyPrime's date rule isn't QuickBooks'
         return run_checks(lines, self._known_ledgers(batch.company_id), batch.bank_ledger,
-                          batch.import_problems, self.settings.tally_educational_mode, pending)
+                          batch.import_problems, self.settings.tally_educational_mode and tally, pending)
 
     def _known_ledgers(self, company_id: int) -> list[Ledger]:
         """The client's ledger list plus new ledgers the CA has approved (created in Tally at posting time)."""
@@ -360,8 +381,117 @@ class Service:
     @staticmethod
     def _tally_only(company: Company, what: str = "Posting") -> None:
         if company.software != "tally":
-            raise WorkflowError(f"{what} for a QuickBooks client isn't built in the app yet. You can upload its ledger "
-                                "list (CSV or Excel) and review its statements here.", 409)
+            raise WorkflowError(f"{what} is for TallyPrime clients; this client keeps its books in QuickBooks.", 409)
+
+    def sync_ledgers(self, company_id: int) -> dict:
+        """Read the client's ledger list from its own books: TallyPrime, or QuickBooks' chart of accounts."""
+        if self._company(company_id).software == "quickbooks":
+            return self.sync_ledgers_from_quickbooks(company_id)
+        return self.sync_ledgers_from_tally(company_id)
+
+    # ---- QuickBooks: accounts are the ledgers; "check with QuickBooks" stands in for the copy company
+    def _qb(self, company: Company):
+        if not company.quickbooks_realm:
+            raise WorkflowError("this client has no QuickBooks company", 409)
+        try:
+            return self.quickbooks(company.quickbooks_realm)
+        except qb.QuickBooksError as e:
+            raise WorkflowError(f"QuickBooks: {e}", 503, e.problems) from None
+
+    @staticmethod
+    def _qb_call(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except qb.QuickBooksError as e:
+            raise WorkflowError(f"QuickBooks: {e}", 503, e.problems) from None
+        except OSError as e:
+            raise WorkflowError(f"Can't reach QuickBooks ({e}). Check the internet connection and try again.", 503) from None
+
+    def sync_ledgers_from_quickbooks(self, company_id: int) -> dict:
+        company = self._company(company_id)
+        client = self._qb(company)
+        accounts = self._qb_call(client.accounts)
+        ledgers = [Ledger(a["full_name"], QB_GROUP.get(a["type"] or "", "Current Assets")) for a in accounts if a["active"]]
+        return self.set_ledgers(company_id, ledgers, source=f"QuickBooks company {company.quickbooks_realm}")
+
+    def qb_number_prefix(self) -> str:
+        """EL + a short code made once per install, so two Entryloc installs (or a reinstall) never number a
+        QuickBooks entry the same way."""
+        path = self.settings.data_dir / "install-id"
+        try:
+            code = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            code = ""
+        if not (len(code) == 4 and code.isalnum()):
+            import secrets
+            code = secrets.token_hex(2)
+            path.write_text(code, encoding="utf-8")
+        return f"EL{code}-"
+
+    def _qb_vouchers(self, batch: Batch) -> list[tuple[int, Voucher]]:
+        """(line number, voucher) pairs. Each entry is numbered EL<install>-<statement>-<line> in QuickBooks, so a
+        line can never be posted twice (QuickBooks is asked first whether the number is already used)."""
+        lines = self.store.get_lines(batch.id)
+        prefix = self.qb_number_prefix()
+        pairs = []
+        for ln, v in zip(lines, self._vouchers(batch)):
+            v.number = v.number or f"{prefix}{batch.id}-{ln.line_no}"
+            pairs.append((ln.line_no, v))
+        return pairs
+
+    def _check_with_quickbooks(self, batch: Batch, company: Company, actor: str) -> dict:
+        """Builds every journal entry against the client's QuickBooks accounts. Sends nothing to QuickBooks."""
+        pairs = self._qb_vouchers(batch)
+        client = self._qb(company)
+        name = self._qb_call(client.company_name)
+        accounts = {a["full_name"]: a for a in self._qb_call(client.accounts)}
+        problems = []
+        for line_no, v in pairs:
+            try:
+                qb.journal_entry_payload(v, accounts)
+            except qb.QuickBooksError as e:
+                problems += [f"line {line_no}: {p}" for p in (e.problems or [str(e)])]
+        ok = not problems
+        result = {"ok": ok, "verified": ok, "software": "quickbooks", "company": name, "created": 0,
+                  "vouchers": len(pairs), "ledgers": [], "line_errors": problems, "at": now_utc()}
+        self.store.update_batch(batch.id, status="shadow_posted" if ok else "proposed", shadow_result=result)
+        self.audit.append(actor, "checked_with_quickbooks", {"batch_id": batch.id, **result})
+        return self.batch_view(batch.id)
+
+    def _post_to_quickbooks(self, batch: Batch, company: Company, reviewer: str) -> dict:
+        """One journal entry per line, each read back from QuickBooks. If some fail, the ones that went in are
+        remembered, so posting again only sends the rest."""
+        if batch.status not in ("approved", "post_failed"):
+            raise WorkflowError("only an approved statement can be posted to QuickBooks", 409)
+        pairs = self._qb_vouchers(batch)
+        client = self._qb(company)
+        name = self._qb_call(client.company_name)
+        accounts = {a["full_name"]: a for a in self._qb_call(client.accounts)}
+        before = dict((batch.live_result or {}).get("posted") or {})
+        posted, problems = dict(before), []
+        for line_no, v in pairs:
+            if str(line_no) in posted:
+                continue
+            try:
+                payload = qb.journal_entry_payload(v, accounts)
+                r = client.post_journal_entry(payload, request_id=f"entryloc-{batch.id}-{line_no}-{v.number}")
+            except qb.QuickBooksError as e:
+                problems.append(f"line {line_no}: {e}" + "".join(f"; {p}" for p in e.problems))
+                continue
+            except OSError as e:
+                problems.append(f"line {line_no}: can't reach QuickBooks ({e}); nothing more was sent")
+                break
+            posted[str(line_no)] = {"id": r["id"], "doc_number": r["doc_number"], "read_back_ok": r["read_back_ok"]}
+            if not r["read_back_ok"]:
+                problems.append(f"line {line_no}: QuickBooks saved entry {r['doc_number']} but it reads back "
+                                "differently; check it in QuickBooks")
+        done = len(posted) == len(pairs) and all(p["read_back_ok"] for p in posted.values())
+        result = {"ok": done, "software": "quickbooks", "company": name, "vouchers": len(pairs),
+                  "created": len(posted) - len(before), "posted": posted, "ledgers": [], "line_errors": problems,
+                  "at": now_utc()}
+        self.store.update_batch(batch.id, status="posted" if done else "post_failed", live_result=result)
+        self.audit.append(f"ca:{reviewer}", "posted_to_quickbooks", {"batch_id": batch.id, **result})
+        return self.batch_view(batch.id)
 
     def sync_ledgers_from_tally(self, company_id: int) -> dict:
         company = self._company(company_id)
@@ -546,6 +676,8 @@ class Service:
             raise WorkflowError("fix these before posting to the shadow company", 409,
                                 [f"line {c.line_no}: {c.message}" if c.line_no else c.message for c in errors])
         company = self._company(batch.company_id)
+        if company.software == "quickbooks":
+            return self._check_with_quickbooks(batch, company, actor)
         self._tally_only(company)
         vouchers = self._vouchers(batch)
         if self.tally is None:
@@ -578,6 +710,8 @@ class Service:
         if not reviewer:
             raise WorkflowError("the approver's name is required")
         if batch.status != "shadow_posted":
+            if self._company(batch.company_id).software == "quickbooks":
+                raise WorkflowError("check the statement with QuickBooks first, and fix any problem it finds", 409)
             raise WorkflowError("post the batch to the shadow company first, and make sure Tally accepted every voucher", 409)
         blocking = [c for c in self._checks(batch) if c.severity in ("error", "review")]
         if blocking:
@@ -592,9 +726,11 @@ class Service:
         if not confirm:
             raise WorkflowError("posting to the live books needs confirm=true")
         batch = self._batch(batch_id)
+        company = self._company(batch.company_id)
+        if company.software == "quickbooks":
+            return self._post_to_quickbooks(batch, company, reviewer)
         if batch.status != "approved":
             raise WorkflowError("only an approved batch can be posted to the live books", 409)
-        company = self._company(batch.company_id)
         self._tally_only(company)
         vouchers = self._vouchers(batch)
         if self.tally is None:

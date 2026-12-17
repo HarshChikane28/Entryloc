@@ -404,7 +404,7 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
 
     @app.post("/companies/{company_id}/ledgers/sync")
     def sync_ledgers(company_id: int):
-        return svc.sync_ledgers_from_tally(company_id)
+        return svc.sync_ledgers(company_id)
 
     # ---- statement batches
     @app.get("/companies/{company_id}/batches")

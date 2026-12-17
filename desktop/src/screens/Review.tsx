@@ -109,7 +109,7 @@ export function Review({ batchId }: { batchId: number }) {
         <b>{batch.source_file}</b><span className="muted">· {batch.bank_ledger} · uploaded {fmtDate(batch.created_at)}</span>
         <StatusBadge status={batch.status} />
         <span className="spacer" />
-        <Steps status={batch.status} />
+        <Steps status={batch.status} qb={company?.software === "quickbooks"} />
       </div>
 
       <div className="card flush summary-bar">
@@ -126,9 +126,12 @@ export function Review({ batchId }: { batchId: number }) {
 
       <ErrorBox error={error} onClose={() => setError(null)} />
       {alsoMapped && <div className="ok-box row">✓ {alsoMapped}<span className="spacer" /><button className="btn ghost small" onClick={() => setAlsoMapped("")}>✕</button></div>}
-      {batch.status === "post_failed" && (
+      {batch.status === "post_failed" && (company?.software === "quickbooks" ? (
+        <div className="error-box"><b>Some entries didn't go to QuickBooks.</b>
+          <div style={{ color: "var(--navy)" }}>The ones that did are kept and won't be sent again. Fix the problem shown under Next step, then post the rest.</div></div>
+      ) : (
         <div className="error-box"><b>Posting to the real books failed. This statement is locked.</b>
-          <div style={{ color: "var(--navy)" }}>Check {company?.tally_company ?? "the real company"} in TallyPrime before doing anything else.</div></div>)}
+          <div style={{ color: "var(--navy)" }}>Check {company?.tally_company ?? "the real company"} in TallyPrime before doing anything else.</div></div>))}
 
       <div className="review">
         <div className="card flush">
@@ -200,16 +203,19 @@ export function Review({ batchId }: { batchId: number }) {
       {askEdit && <Modal title="Change a line already written to the copy?" onClose={() => setAskEdit(null)} actions={<>
         <button className="btn secondary" onClick={() => setAskEdit(null)}>Cancel</button>
         <button className="btn primary" onClick={() => { const f = askEdit; setWarnedEdit(true); setAskEdit(null); f(); }}>Change it</button></>}>
-        <p>This statement is already in the copy company. Changing a line sends it back to <b>To review</b>, and you'll need to write it to the copy again before approving.</p>
+        <p>{company?.software === "quickbooks"
+          ? <>This statement has been checked with QuickBooks. Changing a line sends it back to <b>To review</b>, and you'll need to check it again before approving.</>
+          : <>This statement is already in the copy company. Changing a line sends it back to <b>To review</b>, and you'll need to write it to the copy again before approving.</>}</p>
       </Modal>}
     </div>
   );
 }
 
-function Steps({ status }: { status: Batch["status"] }) {
+function Steps({ status, qb }: { status: Batch["status"]; qb?: boolean }) {
   const order = ["proposed", "shadow_posted", "approved", "posted"];
   const at = status === "post_failed" ? 3 : Math.max(order.indexOf(status), 0);
-  const names = ["Review", "Write to copy · check in Tally", "Approve", "Post to real books"];
+  const names = qb ? ["Review", "Check with QuickBooks", "Approve", "Post to QuickBooks"]
+    : ["Review", "Write to copy · check in Tally", "Approve", "Post to real books"];
   return (
     <div className="steps">
       {names.map((n, i) => (
@@ -273,8 +279,11 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
     try { const b = await fn(); onChange(b); toast(done); } catch (e) { setError(e); } finally { setBusy(""); }
   };
 
-  const copyWhy = batch.status !== "proposed" ? "" : errors ? `${errors} error${errors > 1 ? "s" : ""} to fix first (see Checks)` : tallyDown;
-  const approveWhy = batch.status !== "shadow_posted" ? "Write it to the copy and check it in Tally first" : errors + reviews ? `${errors + reviews} check${errors + reviews > 1 ? "s" : ""} still open` : "";
+  const qb = company?.software === "quickbooks";
+  const qbName = batch.live_result?.company || batch.shadow_result?.company || company?.name || "QuickBooks";
+  const copyWhy = batch.status !== "proposed" ? "" : errors ? `${errors} error${errors > 1 ? "s" : ""} to fix first (see Checks)` : qb ? "" : tallyDown;
+  const approveWhy = batch.status !== "shadow_posted" ? (qb ? "Check it with QuickBooks first" : "Write it to the copy and check it in Tally first")
+    : errors + reviews ? `${errors + reviews} check${errors + reviews > 1 ? "s" : ""} still open` : "";
 
   return (
     <div className="card">
@@ -291,9 +300,15 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
           </div>
         </div>)}
 
-      {company?.software === "quickbooks" && batch.status !== "mapping" && (
-        <div className="warn-box small">This is a QuickBooks client. Review every line here; posting the entries to QuickBooks
-          from the app comes in a later version.</div>)}
+      {qb && (batch.status === "proposed" || batch.status === "shadow_posted") && (
+        <div className="stack">
+          <div className="row"><span className="tag-copy">QUICKBOOKS</span><span className="small">{qbName}</span></div>
+          <button className="btn copy" style={{ width: "100%" }} disabled={batch.status !== "proposed" || !!copyWhy || !!busy}
+            title="Builds every entry against the client's QuickBooks accounts. Sends nothing to QuickBooks."
+            onClick={() => run("copy", () => api.postShadow(batch.id), "Checked with QuickBooks.")}>
+            {busy === "copy" ? "Checking with QuickBooks…" : batch.status === "shadow_posted" ? "✓ Checked with QuickBooks" : "Check with QuickBooks"}</button>
+          {copyWhy && <div className="small" style={{ color: "var(--amber)" }}>{copyWhy}</div>}
+        </div>)}
       {company?.software !== "quickbooks" && (batch.status === "proposed" || batch.status === "shadow_posted") && (
         <div className="stack">
           <div className="row"><span className="tag-copy">COPY</span><span className="small">{company?.shadow_company}</span></div>
@@ -303,14 +318,18 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
           {copyWhy && <div className="small" style={{ color: "var(--amber)" }}>{copyWhy}</div>}
         </div>)}
 
-      {batch.shadow_result && <ResultBox label="Copy" r={batch.shadow_result} />}
-      {batch.status === "shadow_posted" && (
+      {batch.shadow_result && <ResultBox label={qb ? "Check" : "Copy"} r={batch.shadow_result} />}
+      {qb && batch.status === "shadow_posted" && (
+        <div className="note-box small" style={{ marginTop: 10 }}>
+          Every entry fits the accounts in <b>{qbName}</b>. Nothing has been sent to QuickBooks yet. Approve, then post.
+        </div>)}
+      {!qb && batch.status === "shadow_posted" && (
         <div className="note-box small" style={{ marginTop: 10 }}>
           Open <b>{company?.shadow_company}</b> in TallyPrime and check the entries. Then approve.
           <div style={{ marginTop: 6 }}><button className="linkish" onClick={() => downloadTallyXml(batch.id, "shadow").catch(setError)}>Download the Tally XML sent</button></div>
         </div>)}
 
-      {company?.software !== "quickbooks" && (batch.status === "shadow_posted" || batch.status === "proposed") && (
+      {(batch.status === "shadow_posted" || batch.status === "proposed") && (
         <div style={{ marginTop: 12 }}>
           <button className="btn primary" style={{ width: "100%" }} disabled={!!approveWhy || !!busy}
             onClick={() => run("approve", () => api.approve(batch.id, reviewer), `Approved by ${reviewer}.`)}>
@@ -318,7 +337,14 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
           {approveWhy && <div className="small muted" style={{ marginTop: 4 }}>{approveWhy}</div>}
         </div>)}
 
-      {batch.status === "approved" && (
+      {qb && (batch.status === "approved" || batch.status === "post_failed") && (
+        <div className="stack">
+          <div className="small">Approved by <b>{batch.approved_by}</b> {fmtDate(batch.approved_at)}</div>
+          <div className="row"><span className="tag-real">QUICKBOOKS</span><span className="small">{qbName}</span></div>
+          <button className="btn danger" style={{ width: "100%" }} disabled={!!busy} onClick={() => setConfirmLive(true)}>
+            {busy === "live" ? "Posting…" : batch.status === "post_failed" ? "Post the rest to QuickBooks" : "Post to QuickBooks"}</button>
+        </div>)}
+      {!qb && batch.status === "approved" && (
         <div className="stack">
           <div className="small">Approved by <b>{batch.approved_by}</b> {fmtDate(batch.approved_at)}</div>
           <div className="row"><span className="tag-real">REAL BOOKS</span><span className="small">{company?.tally_company}</span></div>
@@ -326,10 +352,18 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
             {busy === "live" ? "Posting…" : "Post to real books"}</button>
         </div>)}
 
-      {batch.live_result && <ResultBox label="Real books" r={batch.live_result} />}
-      {batch.status === "posted" && <div className="ok-box small" style={{ marginTop: 10 }}>✓ Posted to <b>{company?.tally_company}</b>. Nothing more to do for this statement.</div>}
+      {batch.live_result && <ResultBox label={qb ? "QuickBooks" : "Real books"} r={batch.live_result} />}
+      {batch.status === "posted" && <div className="ok-box small" style={{ marginTop: 10 }}>✓ Posted to <b>{qb ? qbName : company?.tally_company}</b>. Nothing more to do for this statement.</div>}
 
-      {confirmLive && (
+      {confirmLive && qb && (
+        <Modal title={<><span className="tag-real">QUICKBOOKS</span> Post to {qbName}?</>} onClose={() => setConfirmLive(false)} actions={<>
+          <button className="btn secondary" onClick={() => setConfirmLive(false)}>Cancel</button>
+          <button className="btn danger" onClick={() => { setConfirmLive(false); run("live", () => api.postLive(batch.id, reviewer), "Posted to QuickBooks."); }}>
+            Yes, post to QuickBooks</button></>}>
+          <p>This creates one <b>journal entry per line</b> ({vouchers} in all) in QuickBooks: <b>{qbName}</b>, each with its own Entryloc number (EL…). Each is read back from QuickBooks to confirm it.</p>
+          <p className="muted">Approved by {batch.approved_by}. Posting as <b>{reviewer}</b>. A line that's already in QuickBooks is never sent twice.</p>
+        </Modal>)}
+      {confirmLive && !qb && (
         <Modal title={<><span className="tag-real">REAL BOOKS</span> Post to {company?.tally_company}?</>} onClose={() => setConfirmLive(false)} actions={<>
           <button className="btn secondary" onClick={() => setConfirmLive(false)}>Cancel</button>
           <button className="btn danger" onClick={() => { setConfirmLive(false); run("live", () => api.postLive(batch.id, reviewer), "Posted to the real books."); }}>
@@ -343,6 +377,17 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
 
 function ResultBox({ label, r }: { label: string; r: NonNullable<Batch["shadow_result"]> }) {
   const lineErrors = Array.isArray(r.line_errors) ? r.line_errors.map(String) : Object.entries(r.line_errors ?? {}).map(([k, v]) => `Line ${k}: ${v}`);
+  if (r.software === "quickbooks") {
+    const posted = r.posted ? Object.values(r.posted) : null;
+    return (
+      <div className={r.ok ? "ok-box small" : "error-box small"} style={{ marginTop: 10 }}>
+        <b>{label}: {posted ? (r.ok ? "every entry is in QuickBooks" : "not every entry went in") : (r.ok ? "every entry fits QuickBooks" : "QuickBooks would refuse something")}</b>
+        <div style={{ color: "var(--navy)" }}>{posted
+          ? <>{posted.length} of {r.vouchers} entries in QuickBooks · read back: {posted.every((p) => p.read_back_ok) ? "OK" : "NOT OK"}</>
+          : <>{r.vouchers} entries checked · nothing sent</>}</div>
+        {lineErrors.length > 0 && <ul>{lineErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
+      </div>);
+  }
   return (
     <div className={r.ok ? "ok-box small" : "error-box small"} style={{ marginTop: 10 }}>
       <b>{label}: {r.ok ? "accepted by Tally" : "Tally refused something"}</b>

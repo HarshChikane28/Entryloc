@@ -1,5 +1,5 @@
-"""Jobs: step 2 of the 2026-11-16 plan (Harsh: "the direct control of tally to mistral is still missing and has to be
-tested ... it is checked by the claude before entering").
+"""Jobs: step 2 of the 2026-11-16 plan: the model works TallyPrime directly, and every entry is checked
+before it goes in.
 
 A job runs with nobody in between:
 1. **Copy.** The local model (Ministral) reads a Tally import sheet and calls the typed Tally tools (list ledgers,

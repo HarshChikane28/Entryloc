@@ -64,6 +64,8 @@ function ClientDetail() {
       <div className="row wrap"><h2 style={{ margin: 0 }}>{company!.name}: ledgers</h2><span className="spacer" />
         {!qb && <button className="btn secondary" disabled={!!busy} title={`Reads the ledger list from ${company!.tally_company} in TallyPrime. Changes nothing in Tally.`}
           onClick={() => act("sync", () => api.syncLedgers(id), "Ledger list read from Tally.")}>{busy === "sync" ? "Reading…" : "Read from Tally"}</button>}
+        {qb && <button className="btn secondary" disabled={!!busy} title="Reads the client's chart of accounts from QuickBooks. Changes nothing in QuickBooks."
+          onClick={() => act("sync", () => api.syncLedgers(id), "Accounts read from QuickBooks.")}>{busy === "sync" ? "Reading…" : "Read from QuickBooks"}</button>}
         <label className="btn secondary" style={{ cursor: "pointer" }} title="CSV or Excel with columns: ledger, group">
           Upload CSV/Excel<input type="file" accept=".csv,.xlsx" hidden onChange={(e) => {
             const f = e.target.files?.[0]; e.target.value = "";
@@ -84,7 +86,7 @@ function ClientDetail() {
         <input className="text" style={{ width: 260 }} placeholder="Search ledgers…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {ledgers === null ? <div className="empty">Loading…</div> : ledgers.length === 0 ? (
-        <div className="empty">{qb ? "No ledgers yet. Upload the client's chart of accounts from QuickBooks as CSV or Excel (columns: ledger, group)."
+        <div className="empty">{qb ? "No ledgers yet. Press “Read from QuickBooks” to use the client's chart of accounts."
           : "No ledgers yet. Open the client's company in TallyPrime and press “Read from Tally”."}</div>) : (
         <div style={{ maxHeight: 420, overflow: "auto" }}>
           <table className="grid">
@@ -174,7 +176,7 @@ function AddQuickBooksClient({ onClose, onAdded }: { onClose: () => void; onAdde
             <select className="text" value={realm} onChange={(e) => setRealm(e.target.value)}>
               {free.map((c) => <option key={c.realm_id} value={c.realm_id}>Company {c.realm_id} ({c.environment})</option>)}
             </select></label>)}
-        <p className="small muted">Statements for this client are imported and reviewed here like a Tally client's. Posting the entries to QuickBooks from the app comes in a later version.</p>
+        <p className="small muted">Statements for this client are imported and reviewed here like a Tally client's. Instead of a copy company, Entryloc checks every entry with QuickBooks first; after you approve, it posts them as journal entries.</p>
         <ErrorBox error={error} />
       </div>
     </Modal>

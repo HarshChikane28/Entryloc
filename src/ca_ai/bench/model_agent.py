@@ -1,5 +1,5 @@
 """Agent v2 for test v2: a local model (Ministral 3 8B by default) imports a sample file into TallyPrime by
-calling typed Tally tools, the way agent v1's code did and the way Claude worked Tally in the 2026-11-07 session.
+calling typed Tally tools, the way agent v1's code did.
 
 The model reads the sheet and decides every record: which ledgers and vouchers to create, with which groups,
 fields, sides, voucher types and numbers, and which ledgers a voucher needs first. Code only runs the tools:

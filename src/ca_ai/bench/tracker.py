@@ -2,7 +2,7 @@
 
   python -m ca_ai.bench.tracker --phase "Tuning round 1" --now "..." --waiting "..."
 
-Reads run-*/summary.json, tuning.json (the tuning log Claude keeps) and the answer key, and writes
+Reads run-*/summary.json, tuning.json (the tuning log) and the answer key, and writes
 dashboard/tracker.json with: status, runs, files (latest run), tuning, scope.
 """
 from __future__ import annotations
