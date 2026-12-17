@@ -3,6 +3,8 @@
   python -m ca_ai serve                      the local API on http://127.0.0.1:8765 (docs at /docs)
   python -m ca_ai eval --data D:\\ca-ai\\testdata [--learn] [--runs 3]
   python -m ca_ai verify-log                 check the audit log's hash chain
+  python -m ca_ai user list | add <name> | reset-password <name>
+                                             users who can sign in on this PC (asks for the password)
   python -m ca_ai job run --tally "CA AI LAB" --copy "CA_AI_Test" --file <sheet.xlsx>
                                              the model works a Tally import sheet into the copy company
   python -m ca_ai job show <id>              what reached the copy, what was held, what was left out
@@ -243,6 +245,40 @@ def _qb(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _user(args: argparse.Namespace, settings: Settings, ask=input, ask_secret=None) -> int:
+    """Users on this PC. Needs access to this PC and Entryloc's folder, which is what makes a reset safe enough."""
+    import getpass
+    from .auth import AuthError, Users
+    from .store import Store
+    ask_secret = ask_secret or getpass.getpass
+    users = Users(Store(settings.db_path).connect)
+    audit = AuditLog(settings.audit_path)
+    try:
+        if args.user_command == "list":
+            rows = users.list()
+            for u in rows:
+                print(f"{u['username']:<20} {u['display_name']:<30} added {u['created_at'][:10]}")
+            print(f"{len(rows)} user(s)")
+            return 0
+        password = ask_secret("New password (at least 8 characters): ")
+        if ask_secret("Same password again: ") != password:
+            print("The two passwords don't match. Nothing changed.")
+            return 1
+        if args.user_command == "add":
+            name = ask("Their name, as shown on reviews and approvals: ")
+            user = users.create(args.username, name, password, created_by="command line")
+            audit.append("system", "user_created", {"user": user.public(), "by": "command line"})
+            print(f"User {user.username} added.")
+        else:
+            users.set_password(args.username, password)
+            audit.append("system", "password_reset", {"username": args.username, "by": "command line"})
+            print(f"New password set for {args.username}. They are signed out everywhere and sign in with it.")
+        return 0
+    except AuthError as e:
+        print(f"Stopped: {e.message}")
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ca_ai", description="CA AI backend (local only)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -279,6 +315,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="score the whole flow (rules and ledger-name matching first); default: every line to the model")
     rc.add_argument("--out", default="runs", help="where to write the report card folder")
     sub.add_parser("verify-log", help="check the audit log's hash chain")
+    usr = sub.add_parser("user", help="users who can sign in to Entryloc on this PC")
+    usub = usr.add_subparsers(dest="user_command", required=True)
+    usub.add_parser("list", help="who can sign in")
+    ua = usub.add_parser("add", help="add a user (asks for their name and password)")
+    ua.add_argument("username")
+    ur = usub.add_parser("reset-password", help="set a new password for a user who forgot theirs")
+    ur.add_argument("username")
     job = sub.add_parser("job", help="the model works a Tally import sheet into the copy company")
     jsub = job.add_subparsers(dest="job_command", required=True)
     run = jsub.add_parser("run")
@@ -332,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
         return _job(args, settings)
     if args.command == "qb":
         return _qb(args, settings)
+    if args.command == "user":
+        return _user(args, settings)
     ok, problems = AuditLog(settings.audit_path).verify()
     print("audit log OK" if ok else "audit log BROKEN:\n" + "\n".join(problems))
     return 0 if ok else 1

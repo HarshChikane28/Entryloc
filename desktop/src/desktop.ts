@@ -1,5 +1,5 @@
 // Small bridge for things that differ between the Tauri window and a plain browser tab.
-import { api } from "./api";
+import { api, authFetch } from "./api";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -21,7 +21,7 @@ export async function notify(title: string, body: string) {
 
 /** Saves the Tally XML of a batch as a file (works in the app window and in a browser). */
 export async function downloadTallyXml(batchId: number, target: "shadow" | "live") {
-  const res = await fetch(api.tallyXmlUrl(batchId, target));
+  const res = await authFetch(api.tallyXmlPath(batchId, target));
   if (!res.ok) throw new Error(`Couldn't get the Tally XML (${res.status})`);
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

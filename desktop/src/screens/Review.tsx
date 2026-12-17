@@ -62,7 +62,7 @@ export function Review({ batchId }: { batchId: number }) {
   useEffect(() => { if (sel !== null) rowRefs.current.get(sel)?.scrollIntoView({ block: "nearest" }); }, [sel]);
 
   const locked = !batch || LOCKED.has(batch.status);
-  const needName = () => { if (!reviewer) { setError(new Error("Type your name in “Reviewing as” (top right) first. Every decision is signed.")); return true; } return false; };
+  const needName = () => false; // every decision is signed by the signed-in user
 
   /** Changing a line after the copy post sends the batch back to "proposed": say so once before the first edit. */
   const guardEdit = (fn: () => void) => {
@@ -269,7 +269,6 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
   const unmapped = batch.lines.filter((l) => l.source === "none" && !l.ledger).length;
 
   const run = async (what: string, fn: () => Promise<Batch>, done: string) => {
-    if (!reviewer && what !== "copy") { setError(new Error("Type your name in “Reviewing as” (top right) first.")); return; }
     setBusy(what); setError(null);
     try { const b = await fn(); onChange(b); toast(done); } catch (e) { setError(e); } finally { setBusy(""); }
   };
@@ -292,7 +291,10 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
           </div>
         </div>)}
 
-      {(batch.status === "proposed" || batch.status === "shadow_posted") && (
+      {company?.software === "quickbooks" && batch.status !== "mapping" && (
+        <div className="warn-box small">This is a QuickBooks client. Review every line here; posting the entries to QuickBooks
+          from the app comes in a later version.</div>)}
+      {company?.software !== "quickbooks" && (batch.status === "proposed" || batch.status === "shadow_posted") && (
         <div className="stack">
           <div className="row"><span className="tag-copy">COPY</span><span className="small">{company?.shadow_company}</span></div>
           <button className="btn copy" style={{ width: "100%" }} disabled={batch.status !== "proposed" || !!copyWhy || !!busy}
@@ -308,7 +310,7 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
           <div style={{ marginTop: 6 }}><button className="linkish" onClick={() => downloadTallyXml(batch.id, "shadow").catch(setError)}>Download the Tally XML sent</button></div>
         </div>)}
 
-      {(batch.status === "shadow_posted" || batch.status === "proposed") && (
+      {company?.software !== "quickbooks" && (batch.status === "shadow_posted" || batch.status === "proposed") && (
         <div style={{ marginTop: 12 }}>
           <button className="btn primary" style={{ width: "100%" }} disabled={!!approveWhy || !!busy}
             onClick={() => run("approve", () => api.approve(batch.id, reviewer), `Approved by ${reviewer}.`)}>

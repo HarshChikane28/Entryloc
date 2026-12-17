@@ -6,14 +6,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import __version__
+from .auth import CURRENT_USER, KEY_PREFIX, AuthError, _token_hash
 from .config import Settings
-from .ledgers import Ledger, read_ledgers
+from .ledgers import Ledger, LedgerFileError, read_ledgers
 from .service import Service, WorkflowError
 from .tables import TableError
 
@@ -21,15 +22,60 @@ from .tables import TableError
 LOCAL_ORIGINS = r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$"
 
 
+# Open without signing in: the sign-in screens need these. Everything else needs a signed-in user.
+PUBLIC_PATHS = {"/health", "/auth/status", "/auth/setup", "/auth/login", "/docs", "/openapi.json", "/docs/oauth2-redirect"}
+
+
+class Signed(BaseModel):
+    """A request a person signs (reviews, approvals, settings). The name recorded is always the signed-in user's,
+    whatever the request says, so nobody can act under someone else's name."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _signed_in_user(cls, data):
+        user = CURRENT_USER.get()
+        if user is not None and isinstance(data, dict):
+            data = {**data, "reviewer": user.display_name}
+        return data
+
+
+class SetupIn(BaseModel):
+    username: str
+    display_name: str
+    password: str
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class NewUserIn(BaseModel):
+    username: str
+    display_name: str
+    password: str
+
+
+class ResetPasswordIn(BaseModel):
+    new_password: str
+
+
+class PasswordIn(BaseModel):
+    old_password: str
+    new_password: str
+
+
 class CompanyIn(BaseModel):
     name: str
-    tally_company: str | None = Field(None, description="Company name in Tally (default: same as name)")
+    software: str = Field("tally", description="tally or quickbooks")
+    tally_company: str | None = Field(None, description="Company name in Tally, or in QuickBooks (default: same as name)")
     shadow_company: str | None = Field(None, description="Shadow copy in Tally (default: '<tally_company> (Shadow)')")
+    quickbooks_realm: str | None = Field(None, description="The QuickBooks company id, for a QuickBooks client")
 
 
-class NumberingIn(BaseModel):
+class NumberingIn(Signed):
     voucher_numbering: str = Field(..., description="next_free or batch_pattern (both built)")
-    reviewer: str
+    reviewer: str = ""
 
 
 class LedgerIn(BaseModel):
@@ -41,25 +87,25 @@ class LedgersIn(BaseModel):
     ledgers: list[LedgerIn]
 
 
-class ReviewIn(BaseModel):
+class ReviewIn(Signed):
     ledger: str
-    reviewer: str
+    reviewer: str = ""
     note: str = ""
 
 
-class ApproveIn(BaseModel):
-    reviewer: str
+class ApproveIn(Signed):
+    reviewer: str = ""
 
 
-class PostLiveIn(BaseModel):
-    reviewer: str
+class PostLiveIn(Signed):
+    reviewer: str = ""
     confirm: bool = False
 
 
-class ForgetRuleIn(BaseModel):
+class ForgetRuleIn(Signed):
     key: str
     drcr: str
-    reviewer: str
+    reviewer: str = ""
 
 
 class NewLedgerIn(BaseModel):
@@ -71,31 +117,31 @@ class NewLedgerIn(BaseModel):
     reason: str = ""
 
 
-class LineNewLedgerIn(BaseModel):
+class LineNewLedgerIn(Signed):
     name: str
     group: str
     details: dict = Field(default_factory=dict)
-    reviewer: str
+    reviewer: str = ""
     note: str = ""
 
 
-class ApproveNewLedgerIn(BaseModel):
-    reviewer: str
+class ApproveNewLedgerIn(Signed):
+    reviewer: str = ""
     name: str | None = Field(None, description="Correct the proposed name")
     group: str | None = Field(None, description="Correct the proposed group")
     details: dict | None = Field(None, description="Replace the proposed details")
 
 
-class RejectNewLedgerIn(BaseModel):
-    reviewer: str
+class RejectNewLedgerIn(Signed):
+    reviewer: str = ""
     reason: str = ""
 
 
-class ModelIn(BaseModel):
+class ModelIn(Signed):
     provider: str = Field(description="ollama, or openai for any OpenAI-style server on this PC")
     url: str | None = Field(None, description="The server's address on this PC (default: the provider's usual one)")
     model: str = Field(min_length=1, max_length=200)
-    reviewer: str
+    reviewer: str = ""
 
 
 class ModelCheckIn(BaseModel):
@@ -104,8 +150,13 @@ class ModelCheckIn(BaseModel):
     model: str | None = None
 
 
-class ReviewerIn(BaseModel):
-    reviewer: str
+class ReviewerIn(Signed):
+    reviewer: str = ""
+
+
+class KeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    save_for_plugin: bool = False
 
 
 class ChatTurn(BaseModel):
@@ -134,6 +185,147 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     @app.exception_handler(WorkflowError)
     def workflow_error(_request, exc: WorkflowError):
         return JSONResponse(status_code=exc.status, content={"detail": exc.message, "problems": exc.problems})
+
+    @app.exception_handler(AuthError)
+    def auth_error(_request, exc: AuthError):
+        return JSONResponse(status_code=exc.status, content={"detail": exc.message, "problems": []})
+
+    def _token(request: Request) -> str | None:
+        header = request.headers.get("authorization", "")
+        return header[7:].strip() if header.lower().startswith("bearer ") else None
+
+    @app.middleware("http")
+    async def require_sign_in(request: Request, call_next):
+        """Every request except the sign-in screens' needs a signed-in user. The user is kept for the request,
+        so what it does is recorded under their name."""
+        if request.method == "OPTIONS" or request.url.path in PUBLIC_PATHS:
+            return await call_next(request)
+        token = _token(request)
+        via_key = bool(token) and token.startswith(KEY_PREFIX)
+        user = svc.users.user_for_key(token) if via_key else svc.users.user_for(token)
+        request.state.via_key = via_key and user is not None
+        if user is not None and via_key and request.method != "GET":
+            return JSONResponse(status_code=403, content={
+                "detail": "Access keys can only read. Sign in to the app to make changes.", "problems": []})
+        if user is None:
+            return JSONResponse(status_code=401, content={
+                "detail": "Sign in to Entryloc first." if svc.users.count() else "Create the first user to start.",
+                "problems": []})
+        reset = CURRENT_USER.set(user)
+        try:
+            return await call_next(request)
+        finally:
+            CURRENT_USER.reset(reset)
+
+    # ---- signing in (users live on this PC only)
+    @app.get("/auth/status")
+    def auth_status(request: Request):
+        user = svc.users.user_for(_token(request))
+        return {"has_users": svc.users.count() > 0, "user": user.public() if user else None}
+
+    @app.post("/auth/setup", status_code=201)
+    def auth_setup(body: SetupIn):
+        """Creates the first user. Only works while there are no users at all."""
+        if svc.users.count() > 0:
+            raise AuthError("Entryloc already has users: sign in, then add more users from your account menu.", 409)
+        user = svc.users.create(body.username, body.display_name, body.password, created_by=None)
+        svc.audit.append(f"user:{user.username}", "user_created", {"user": user.public(), "first_user": True})
+        token, user = svc.users.login(body.username, body.password)
+        return {"token": token, "user": user.public()}
+
+    @app.post("/auth/login")
+    def auth_login(body: LoginIn):
+        try:
+            token, user = svc.users.login(body.username, body.password)
+        except AuthError as e:
+            svc.audit.append("system", "sign_in_failed", {"username": (body.username or "")[:40], "reason": e.message})
+            raise
+        svc.audit.append(f"user:{user.username}", "signed_in", {"user": user.public()})
+        return {"token": token, "user": user.public()}
+
+    @app.post("/auth/logout")
+    def auth_logout(request: Request):
+        user = CURRENT_USER.get()
+        svc.users.logout(_token(request))
+        svc.audit.append(f"user:{user.username}", "signed_out", {})
+        return {"signed_out": True}
+
+    @app.get("/users")
+    def list_users():
+        return svc.users.list()
+
+    @app.post("/users", status_code=201)
+    def add_user(body: NewUserIn):
+        me = CURRENT_USER.get()
+        user = svc.users.create(body.username, body.display_name, body.password, created_by=me.username)
+        svc.audit.append(f"user:{me.username}", "user_created", {"user": user.public()})
+        return user.public()
+
+    @app.post("/users/me/password")
+    def change_password(body: PasswordIn):
+        me = CURRENT_USER.get()
+        svc.users.change_password(me, body.old_password, body.new_password)
+        svc.audit.append(f"user:{me.username}", "password_changed", {})
+        return {"changed": True, "note": "Sign in again with the new password."}
+
+    @app.post("/users/{username}/password")
+    def reset_password(username: str, body: ResetPasswordIn):
+        """A colleague who forgot their password gets a new one from another signed-in user (recorded)."""
+        me = CURRENT_USER.get()
+        if username.strip().lower() == me.username.lower():
+            raise AuthError("To change your own password, use Change password (it asks for the current one).", 400)
+        svc.users.set_password(username, body.new_password)
+        svc.audit.append(f"user:{me.username}", "password_reset", {"username": username, "by": me.username})
+        return {"reset": True, "note": f"{username} signs in with the new password and can change it."}
+
+    # ---- access keys for connected tools (read-only; managed only from a signed-in session)
+    def _plugin_key_file():
+        from .quickbooks import home_dir
+        return home_dir() / "claude-plugin-key"
+
+    def _session_only(request: Request) -> None:
+        if getattr(request.state, "via_key", False):
+            raise AuthError("Access keys can only read. Sign in to the app to make changes.", 403)
+
+    @app.get("/users/me/keys")
+    def list_keys(request: Request):
+        _session_only(request)
+        return svc.users.list_keys(CURRENT_USER.get())
+
+    @app.post("/users/me/keys", status_code=201)
+    def create_key(request: Request, body: KeyIn):
+        _session_only(request)
+        me = CURRENT_USER.get()
+        key, row = svc.users.create_key(me, body.name)
+        saved_to = None
+        if body.save_for_plugin:
+            path = _plugin_key_file()
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(key, encoding="utf-8")
+            except OSError as e:
+                svc.users.revoke_key(me, row["id"])
+                raise AuthError(f"Couldn't save the key for the plugin ({e.strerror or 'file error'}).", 500)
+            saved_to = str(path)
+        svc.audit.append(f"user:{me.username}", "key_created",
+                         {"key_id": row["id"], "name": row["name"], "saved_for_plugin": bool(saved_to)})
+        return {"key": key, "id": row["id"], "name": row["name"], "saved_to": saved_to}
+
+    @app.delete("/users/me/keys/{key_id}")
+    def revoke_key(request: Request, key_id: int):
+        _session_only(request)
+        me = CURRENT_USER.get()
+        key_hash = svc.users.revoke_key(me, key_id)
+        removed_file = False
+        path = _plugin_key_file()
+        try:
+            if path.is_file() and _token_hash(path.read_text(encoding="utf-8").strip()) == key_hash:
+                path.unlink()
+                removed_file = True
+        except OSError:
+            pass
+        svc.audit.append(f"user:{me.username}", "key_revoked", {"key_id": key_id, "plugin_file_removed": removed_file})
+        return {"revoked": True, "plugin_file_removed": removed_file}
 
     @app.get("/health")
     def health():
@@ -165,12 +357,17 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
 
     # ---- companies and ledgers
     @app.get("/companies")
-    def list_companies():
-        return svc.companies()
+    def list_companies(software: str | None = Query(None, pattern="^(tally|quickbooks)$")):
+        return svc.list_companies(software)
 
     @app.post("/companies", status_code=201)
     def create_company(body: CompanyIn):
-        return svc.create_company(body.name, body.tally_company, body.shadow_company)
+        return svc.create_company(body.name, body.tally_company, body.shadow_company, body.software,
+                                  body.quickbooks_realm, actor=f"user:{CURRENT_USER.get().username}")
+
+    @app.get("/quickbooks/connections")
+    def quickbooks_connections():
+        return svc.quickbooks_connections()
 
     @app.get("/companies/{company_id}")
     def get_company(company_id: int):
@@ -179,6 +376,10 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     @app.put("/companies/{company_id}/voucher-numbering")
     def set_voucher_numbering(company_id: int, body: NumberingIn):
         return svc.set_voucher_numbering(company_id, body.voucher_numbering, body.reviewer)
+
+    @app.get("/tally/companies")
+    def tally_companies():
+        return svc.loaded_companies()
 
     @app.get("/voucher-numbering")
     def numbering_choices():
@@ -197,7 +398,7 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     def upload_ledgers(company_id: int, file: UploadFile = File(...)):
         try:
             ledgers = read_ledgers(file.file.read(), file.filename or "ledgers.csv")
-        except TableError as e:
+        except (TableError, LedgerFileError) as e:
             raise WorkflowError(str(e)) from None
         return svc.set_ledgers(company_id, ledgers, source=f"file {file.filename}")
 
@@ -299,7 +500,7 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
 
     @app.post("/batches/{batch_id}/post-shadow")
     def post_shadow(batch_id: int):
-        return svc.post_shadow(batch_id)
+        return svc.post_shadow(batch_id, actor=f"ca:{CURRENT_USER.get().display_name}")
 
     @app.post("/batches/{batch_id}/approve")
     def approve(batch_id: int, body: ApproveIn):

@@ -1,3 +1,4 @@
+from conftest import signed_in
 """Step 2 of the 2026-11-16 plan: the model works a Tally import sheet into the copy company with nobody in between;
 the CA reviews and approves; the same entries go to the real books, checked against the real books first."""
 import openpyxl
@@ -40,7 +41,7 @@ def sheet(path, header, rows):
 def make(make_service, fake_tally, replies):
     svc = make_service(None, TallyClient(fake_tally.url))
     jobs = Jobs(svc, llm_factory=lambda: ScriptedModel(replies))
-    client = TestClient(create_app(svc, jobs))
+    client = signed_in(TestClient(create_app(svc, jobs)))
     cid = client.post("/companies", json={"name": LIVE}).json()["id"]
     return svc, jobs, client, cid
 

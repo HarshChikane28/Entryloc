@@ -141,7 +141,7 @@ export function NoClient() {
   return (
     <div className="card empty">
       <h2>No client yet</h2>
-      <p>Add a client and its Tally company first.</p>
+      <p>Add a client first.</p>
       <button className="btn primary" onClick={() => go({ name: "clients" })}>Add a client</button>
     </div>
   );

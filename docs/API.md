@@ -4,6 +4,29 @@ For the frontend. The backend runs on the CA's PC and listens on **`http://127.0
 Start it with `python -m ca_ai serve`. Interactive docs with every field: `http://127.0.0.1:8765/docs`.
 CORS allows `http://localhost:<any port>`, `http://127.0.0.1:<any port>` and Tauri windows.
 
+## Signing in (2026-12-17)
+Every endpoint needs a signed-in user, except `GET /health`, `GET /auth/status`, `POST /auth/setup` and
+`POST /auth/login` (and the docs). Send the session as `Authorization: Bearer <token>`; without it the answer is
+**401**. Users live in Entryloc's own database on this PC.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /auth/status` | `{has_users, user}`: whether anyone can sign in yet, and who the token belongs to |
+| `POST /auth/setup` | `{username, display_name, password}`: the first user (only while there are none); returns `{token, user}` |
+| `POST /auth/login` | `{username, password}` → `{token, user}`. 401 wrong; 429 after 5 wrong tries (wait a minute) |
+| `POST /auth/logout` | ends this session |
+| `GET /users`, `POST /users` | who can sign in; add a user (`{username, display_name, password}`) |
+| `POST /users/me/password` | `{old_password, new_password}`; signs the user out everywhere |
+| `GET /companies?software=tally\|quickbooks` | clients of one software (no filter: all) |
+| `POST /companies` | add `software: "quickbooks"` and `quickbooks_realm` for a QuickBooks client |
+| `GET /quickbooks/connections` | QuickBooks companies connected on this PC (local token file; no token values) |
+
+- A session ends after 30 minutes without use, 12 hours in all, or on sign-out. The app also signs out after
+  15 minutes without a key press or click.
+- `reviewer` in any request is replaced by the signed-in user's name: nobody can act under someone else's name.
+- Posting and reading ledgers from Tally answer 409 for a QuickBooks client (not built for QuickBooks yet).
+- Forgotten password: `python -m ca_ai user reset-password <name>` on this PC.
+
 ## The flow the UI follows
 1. **Client setup.** `POST /companies` → then `PUT /companies/{id}/ledgers` (JSON), `POST .../ledgers/upload` (CSV/XLSX),
    or `POST .../ledgers/sync` (read from Tally).

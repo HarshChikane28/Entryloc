@@ -1,22 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Ledger, type NumberingChoice } from "../api";
-import { useApp } from "../context";
+import { api, type Ledger, type NumberingChoice, type QuickBooksConnection } from "../api";
+import { BOOKS, useApp } from "../context";
 import { Badge, ErrorBox, Modal } from "../components/ui";
 
 export function Clients() {
-  const { companies, company, selectCompany, reloadCompanies, toast, go } = useApp();
+  const { companies, company, selectCompany, reloadCompanies, toast, go, software } = useApp();
   const [adding, setAdding] = useState(false);
+  const qb = software === "quickbooks";
   return (
     <div className="stack">
       <div className="card flush">
-        <div className="row" style={{ padding: "14px 16px 4px" }}><h2 style={{ margin: 0 }}>Clients</h2><span className="spacer" />
+        <div className="row" style={{ padding: "14px 16px 4px" }}><h2 style={{ margin: 0 }}>{BOOKS[software]} clients</h2><span className="spacer" />
           <button className="btn primary" onClick={() => setAdding(true)}>+ Add client</button></div>
-        {companies.length === 0 ? <div className="empty">No clients yet.</div> : (
+        {companies.length === 0 ? <div className="empty">No {BOOKS[software]} clients yet.</div> : (
           <table className="grid">
-            <thead><tr><th>Client</th><th><span className="tag-real">REAL BOOKS</span> Tally company</th><th><span className="tag-copy">COPY</span> company</th><th>Voucher numbers</th><th /></tr></thead>
+            <thead><tr><th>Client</th>{qb ? <th>QuickBooks company</th> : <>
+              <th><span className="tag-real">REAL BOOKS</span> Tally company</th><th><span className="tag-copy">COPY</span> company</th></>}
+              <th>Voucher numbers</th><th /></tr></thead>
             <tbody>{companies.map((c) => (
               <tr key={c.id} className={company?.id === c.id ? "sel" : ""}>
-                <td><b>{c.name}</b></td><td>{c.tally_company}</td><td>{c.shadow_company}</td>
+                <td><b>{c.name}</b></td>{qb ? <td className="mono small">{c.quickbooks_realm}</td> : <><td>{c.tally_company}</td><td>{c.shadow_company}</td></>}
                 <td className="small">{c.voucher_numbering === "batch_pattern" ? "Batch pattern EL/12/3" : "Next free number"}</td>
                 <td className="num">{company?.id === c.id ? <Badge tone="green">Selected</Badge> :
                   <button className="btn secondary small" onClick={() => { selectCompany(c.id); go({ name: "clients" }); }}>Select</button>}</td>
@@ -24,15 +27,18 @@ export function Clients() {
           </table>)}
       </div>
       {company && <ClientDetail key={company.id} />}
-      {adding && <AddClient onClose={() => setAdding(false)} onAdded={async (id, name) => {
+      {adding && (qb ? <AddQuickBooksClient onClose={() => setAdding(false)} onAdded={async (id, name) => {
+        setAdding(false); await reloadCompanies(); selectCompany(id); go({ name: "clients" }); toast(`Client “${name}” added. Now upload its ledger list.`);
+      }} /> : <AddClient onClose={() => setAdding(false)} onAdded={async (id, name) => {
         setAdding(false); await reloadCompanies(); selectCompany(id); go({ name: "clients" }); toast(`Client “${name}” added. Now read its ledgers from Tally.`);
-      }} />}
+      }} />)}
     </div>
   );
 }
 
 function ClientDetail() {
-  const { company, reviewer, reloadCompanies, toast } = useApp();
+  const { company, reviewer, reloadCompanies, toast, software } = useApp();
+  const qb = software === "quickbooks";
   const [ledgers, setLedgers] = useState<Ledger[] | null>(null);
   const [choices, setChoices] = useState<NumberingChoice[]>([]);
   const [q, setQ] = useState("");
@@ -56,8 +62,8 @@ function ClientDetail() {
   return (
     <div className="card">
       <div className="row wrap"><h2 style={{ margin: 0 }}>{company!.name}: ledgers</h2><span className="spacer" />
-        <button className="btn secondary" disabled={!!busy} title={`Reads the ledger list from ${company!.tally_company} in TallyPrime. Changes nothing in Tally.`}
-          onClick={() => act("sync", () => api.syncLedgers(id), "Ledger list read from Tally.")}>{busy === "sync" ? "Reading…" : "Read from Tally"}</button>
+        {!qb && <button className="btn secondary" disabled={!!busy} title={`Reads the ledger list from ${company!.tally_company} in TallyPrime. Changes nothing in Tally.`}
+          onClick={() => act("sync", () => api.syncLedgers(id), "Ledger list read from Tally.")}>{busy === "sync" ? "Reading…" : "Read from Tally"}</button>}
         <label className="btn secondary" style={{ cursor: "pointer" }} title="CSV or Excel with columns: ledger, group">
           Upload CSV/Excel<input type="file" accept=".csv,.xlsx" hidden onChange={(e) => {
             const f = e.target.files?.[0]; e.target.value = "";
@@ -68,7 +74,6 @@ function ClientDetail() {
       <div className="row wrap" style={{ margin: "12px 0" }}>
         <label className="field" style={{ width: 460 }}><span>Voucher numbers for Entryloc's entries</span>
           <select className="text" value={company!.voucher_numbering} disabled={!!busy} onChange={async (e) => {
-            if (!reviewer) { setError(new Error("Type your name in “Reviewing as” first.")); return; }
             const v = e.target.value; setBusy("num");
             try { await api.setNumbering(id, v, reviewer); await reloadCompanies(); toast("Voucher numbering saved."); } catch (x) { setError(x); } finally { setBusy(""); }
           }}>
@@ -79,7 +84,8 @@ function ClientDetail() {
         <input className="text" style={{ width: 260 }} placeholder="Search ledgers…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {ledgers === null ? <div className="empty">Loading…</div> : ledgers.length === 0 ? (
-        <div className="empty">No ledgers yet. Open the client's company in TallyPrime and press “Read from Tally”.</div>) : (
+        <div className="empty">{qb ? "No ledgers yet. Upload the client's chart of accounts from QuickBooks as CSV or Excel (columns: ledger, group)."
+          : "No ledgers yet. Open the client's company in TallyPrime and press “Read from Tally”."}</div>) : (
         <div style={{ maxHeight: 420, overflow: "auto" }}>
           <table className="grid">
             <thead><tr><th>Ledger ({shown.length} of {ledgers.length})</th><th>Group</th><th>Cash / bank</th></tr></thead>
@@ -98,6 +104,15 @@ function AddClient({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const real = tally.trim() || name.trim();
+  // Companies open in TallyPrime right now: null while loading, "down" if TallyPrime can't be reached.
+  const [open, setOpen] = useState<string[] | null | "down">(null);
+  useEffect(() => {
+    api.tallyCompanies().then((l) => setOpen(l.map((c) => c.name))).catch(() => setOpen("down"));
+  }, []);
+  const norm = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  const isOpen = (n: string) => Array.isArray(open) && open.some((o) => norm(o) === norm(n));
+  const notOpen = (n: string) => Array.isArray(open) && !!n.trim() && !isOpen(n);
+  const copyName = copy.trim() || (real ? `${real} (Shadow)` : "");
   return (
     <Modal title="Add a client" onClose={onClose} actions={<>
       <button className="btn secondary" onClick={onClose}>Cancel</button>
@@ -107,12 +122,59 @@ function AddClient({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
         catch (e) { setError(e); } finally { setSaving(false); }
       }}>{saving ? "Adding…" : "Add client"}</button></>}>
       <div className="stack">
-        <label className="field"><span>Client name</span><input className="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Mehta & Co. Traders" /></label>
+        <label className="field"><span>Client name</span><input className="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Northgate Trading Ltd" /></label>
         <label className="field"><span><span className="tag-real">REAL BOOKS</span> Company name in TallyPrime</span>
-          <input className="text" value={tally} onChange={(e) => setTally(e.target.value)} placeholder={name || "Exactly as Tally shows it"} /></label>
+          <input className="text" list="tally-open-companies" value={tally} onChange={(e) => setTally(e.target.value)} placeholder={name || "Exactly as Tally shows it"} />
+          {notOpen(real) && <span className="small" style={{ color: "var(--warn, #b45309)" }}>Not open in TallyPrime right now</span>}</label>
         <label className="field"><span><span className="tag-copy">COPY</span> Copy company in TallyPrime (where entries are tested first)</span>
-          <input className="text" value={copy} onChange={(e) => setCopy(e.target.value)} placeholder={real ? `${real} (Shadow)` : "Copy of the real company"} /></label>
+          <input className="text" list="tally-open-companies" value={copy} onChange={(e) => setCopy(e.target.value)} placeholder={real ? `${real} (Shadow)` : "Copy of the real company"} />
+          {notOpen(copyName) && <span className="small" style={{ color: "var(--warn, #b45309)" }}>Not open in TallyPrime right now</span>}</label>
+        <datalist id="tally-open-companies">{Array.isArray(open) && open.map((n) => <option key={n} value={n} />)}</datalist>
+        {open === "down" && <p className="small muted">Can't reach TallyPrime, so the open companies can't be listed. You can still type the names; Entryloc checks again before it sends anything.</p>}
+        {Array.isArray(open) && open.length === 0 && <p className="small muted">No company is open in TallyPrime right now. Open the client's company and its copy there, then pick them here.</p>}
         <p className="small muted">Make the copy in TallyPrime first (back up the real company and restore it under the new name). Entryloc writes there before anything reaches the real books.</p>
+        <ErrorBox error={error} />
+      </div>
+    </Modal>
+  );
+}
+
+/** A QuickBooks client: pick one of the QuickBooks companies connected on this PC. */
+function AddQuickBooksClient({ onClose, onAdded }: { onClose: () => void; onAdded: (id: number, name: string) => void }) {
+  const [name, setName] = useState("");
+  const [realm, setRealm] = useState("");
+  const [conns, setConns] = useState<QuickBooksConnection[] | null>(null);
+  const [how, setHow] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    api.quickbooksConnections().then((q) => {
+      setConns(q.connected); setHow(q.how_to_connect);
+      const free = q.connected.find((c) => c.client_id === null); if (free) setRealm(free.realm_id);
+    }).catch((e) => { setConns([]); setError(e); });
+  }, []);
+  const free = (conns ?? []).filter((c) => c.client_id === null);
+  return (
+    <Modal title="Add a QuickBooks client" onClose={onClose} actions={<>
+      <button className="btn secondary" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={!name.trim() || !realm || saving} onClick={async () => {
+        setSaving(true);
+        try { const c = await api.createQuickBooksClient(name.trim(), realm); onAdded(c.id, c.name); }
+        catch (e) { setError(e); } finally { setSaving(false); }
+      }}>{saving ? "Adding…" : "Add client"}</button></>}>
+      <div className="stack">
+        <label className="field"><span>Client name</span><input className="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Riverside Bakery Ltd" /></label>
+        {conns === null ? <p className="muted small">Looking for connected QuickBooks companies…</p> : free.length === 0 ? (
+          <div className="warn-box small">
+            <b>{conns.length ? "Every connected QuickBooks company is already a client." : "No QuickBooks company is connected on this PC yet."}</b>
+            <div style={{ marginTop: 6 }}>Connect one first (you sign in on Intuit's own page):</div>
+            <div className="mono" style={{ marginTop: 4 }}>{how}</div>
+          </div>) : (
+          <label className="field"><span>QuickBooks company</span>
+            <select className="text" value={realm} onChange={(e) => setRealm(e.target.value)}>
+              {free.map((c) => <option key={c.realm_id} value={c.realm_id}>Company {c.realm_id} ({c.environment})</option>)}
+            </select></label>)}
+        <p className="small muted">Statements for this client are imported and reviewed here like a Tally client's. Posting the entries to QuickBooks from the app comes in a later version.</p>
         <ErrorBox error={error} />
       </div>
     </Modal>

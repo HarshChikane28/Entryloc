@@ -18,6 +18,8 @@ can come later if this isn't enough.
 from __future__ import annotations
 
 import json
+import math
+import os
 import re
 import time
 from datetime import date, timedelta
@@ -37,6 +39,13 @@ from .tools import builtin_tools
 CHAT_BUILTINS = {"calculate", "find_ledger"}  # the GST tools stay in /ask: fewer tools, a shorter prompt, a faster answer
 
 HELP_FILE = Path(__file__).parent / "teach" / "app_help.md"
+# The user guide is read from the repo on every question, so a change to the guide reaches the chat at once.
+# (The engine is installed from the repo with `pip install -e`, as the guide says.) CA_AI_USER_GUIDE overrides it.
+USER_GUIDE = Path(os.environ.get("CA_AI_USER_GUIDE") or Path(__file__).resolve().parents[2] / "docs" / "USER_GUIDE.md")
+HELP_SECTION_CHARS = 1600  # per section given to the model: enough for a step or a table, short enough to stay fast
+HELP_STOPWORDS = {"the", "and", "for", "you", "your", "can", "how", "what", "does", "this", "that", "with", "are",
+                  "is", "do", "i", "my", "it", "to", "of", "in", "on", "a", "an", "be", "or", "if", "when", "where",
+                  "which", "who", "why", "use", "using", "entryloc", "there", "have", "has", "will", "should"}
 MAX_HISTORY = 8      # earlier chat turns sent with a question
 MAX_TURN_CHARS = 2000
 MAX_ROWS = 20        # rows a tool returns at most; totals always cover every match
@@ -50,7 +59,8 @@ CHAT_SYSTEM = (
     "the activity log, and how the app works.\n"
     "- Get every fact and number from the tools. Never guess a number or make up an entry. If the tools find "
     "nothing, say so.\n"
-    "- For questions about how the app works, its AI model, cloud AI or privacy, call app_help.\n"
+    "- For questions about setting up or using the app, problems and error messages, its AI model, cloud AI or "
+    "privacy, call app_help (the user guide).\n"
     "- You can only read. You cannot post, approve, review or change anything: tell the user where in the app "
     "to do it.\n"
     "- Say which statement (its number and file) and which lines an answer comes from.\n"
@@ -185,17 +195,59 @@ def _row(batch: Batch, ln: BatchLine) -> dict:
             "deposit": _money(ln.credit) if ln.credit > 0 else "", "ledger": ln.ledger or "", "state": _line_state(ln)}
 
 
-def help_sections(path: Path = HELP_FILE) -> list[tuple[str, str]]:
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    sections = []
-    for block in re.split(r"(?m)^# ", text):
-        if block.strip():
-            title, _, body = block.partition("\n")
-            sections.append((title.strip(), " ".join(body.split())))
+def _plain(markdown: str) -> str:
+    """Markdown to plain text for the model: links keep their words, table bars and marks go."""
+    t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", markdown)
+    t = re.sub(r"(?m)^\s*\|?\s*-{3,}.*$", "", t)              # table separator rows
+    t = t.replace("|", " ").replace("**", "").replace("`", "")
+    t = re.sub(r"(?m)^\s*>\s?", "", t)
+    t = re.sub(r"(?m)^```\w*\s*$", "", t)
+    return " ".join(t.split())
+
+
+def help_sections(path: Path = HELP_FILE, source: str = "App help") -> list[tuple[str, str, str]]:
+    """(source, title, text) for each section of a help file. "# " starts a section in the app help; "## " and
+    "### " in the user guide (a "### " title is prefixed with its "## " title)."""
+    if not path.exists():
+        return []
+    text = path.read_text(encoding="utf-8")
+    sections, parent = [], ""
+    for block in re.split(r"(?m)^(?=#{1,3} )", text):
+        head, _, body = block.partition("\n")
+        level = len(head) - len(head.lstrip("#"))
+        title = head.lstrip("#").strip()
+        if not title or level == 0:
+            continue
+        if level == 1 and source != "App help":  # the guide's own title and intro
+            parent = ""
+        elif level == 2:
+            parent = title
+        elif level == 3 and parent:
+            title = f"{parent} > {title}"
+        rows = [r for r in body.splitlines() if r.strip().startswith("|") and not re.match(r"^\s*\|?\s*-{3,}", r)]
+        plain = _plain(body)
+        if plain:
+            sections.append((source, title, plain))
+        # Each table row is also a small section of its own (e.g. one problem and its fix), so a question about
+        # one row finds it without the rest of the table drowning it out.
+        if len(rows) >= 4:
+            for row in rows[1:]:
+                cells = [_plain(c) for c in row.strip().strip("|").split("|")]
+                if cells and cells[0]:
+                    sections.append((source, f"{title} > {cells[0]}", " ".join(c for c in cells if c)))
     return sections
 
 
+def all_help_sections(help_path: Path = HELP_FILE, guide_path: Path | None = None) -> list[tuple[str, str, str]]:
+    return help_sections(help_path, "App help") + help_sections(guide_path or USER_GUIDE, "User guide")
+
+
 def _stem(word: str) -> str:
+    """A rough word root, so "printing", "printed" and "prints" all match "print"."""
+    if len(word) > 5 and word.endswith("ing"):
+        return word[:-3]
+    if len(word) > 4 and word.endswith("ed"):
+        return word[:-2]
     return word[:-1] if len(word) > 3 and word.endswith("s") else word
 
 
@@ -204,10 +256,11 @@ class ChatData:
     """Read-only views of one client's data, shaped for the model."""
 
     def __init__(self, store: Store, audit: AuditLog, memory: Memory, company: Company,
-                 model_info: Callable[[], dict] | None = None, help_path: Path = HELP_FILE):
+                 model_info: Callable[[], dict] | None = None, help_path: Path = HELP_FILE,
+                 guide_path: Path | None = None):
         self.store, self.audit, self.memory, self.company = store, audit, memory, company
         self.model_info = model_info
-        self.sections = help_sections(help_path)
+        self.sections = all_help_sections(help_path, guide_path)  # read now: the latest guide, every question
 
     def _batches(self) -> list[Batch]:
         return self.store.list_batches(self.company.id)
@@ -350,16 +403,31 @@ class ChatData:
         return {**info, "runs_on": "this PC", "cloud_ai": "planned, not available yet"}
 
     def app_help(self, a: HelpArgs) -> dict:
-        want = {_stem(w) for w in _words(a.question) if len(w) > 2}
+        """The two help sections that best match the question. Rare words count more than common ones, and a
+        word in a section's title counts three times."""
+        if not self.sections:
+            return {"sections": [], "note": "No help text was found on this PC."}
+        want = {_stem(w) for w in _words(a.question) if len(w) > 1 and w not in HELP_STOPWORDS}
+        # a title counts by its own last part, so a table row doesn't also score its whole table's title
+        docs = [({_stem(w) for w in _words(t.rsplit(" > ", 1)[-1])}, {_stem(w) for w in _words(b)})
+                for _, t, b in self.sections]
+        n = len(docs)
+        idf = {w: math.log((n + 1) / (1 + sum(w in tw or w in bw for tw, bw in docs))) + 1 for w in want}
         scored = []
-        for i, (title, body) in enumerate(self.sections):
-            title_words = {_stem(w) for w in _words(title)}
-            body_words = {_stem(w) for w in _words(body)}
-            score = 3 * len(want & title_words) + len(want & body_words)
-            scored.append((score, -i, title, body))
+        for i, ((src, title, body), (tw, bw)) in enumerate(zip(self.sections, docs)):
+            score = sum(idf[w] * (3 if w in tw else 1) for w in want if w in tw or w in bw)
+            scored.append((score, -i, src, title, body))
         scored.sort(reverse=True)
-        best = [s for s in scored if s[0] > 0][:2] or scored[:1]
-        return {"sections": [{"title": t, "text": body} for _, _, t, body in best]}
+        best: list = []
+        for x in scored:  # the best two, never a section together with one of its own table rows
+            if x[0] <= 0 or len(best) == 2:
+                break
+            if not any(x[3].startswith(b[3] + " > ") or b[3].startswith(x[3] + " > ") for b in best):
+                best.append(x)
+        best = best or scored[:1]
+        return {"sections": [{"source": src, "title": t,
+                              "text": body if len(body) <= HELP_SECTION_CHARS else body[:HELP_SECTION_CHARS] + " ..."}
+                             for _, _, src, t, body in best]}
 
     def tools(self) -> list[Tool]:
         ledgers = self.store.get_ledgers(self.company.id)
@@ -382,7 +450,9 @@ class ChatData:
                  RulesArgs, self.learned_rules, effect="read"),
             Tool("model_status", "Which AI model Entryloc uses now, where it runs and whether it is answering.",
                  NoArgs, self.model_status, effect="read"),
-            Tool("app_help", "Entryloc's own help: how the app works, the copy company, approving, learning, voucher "
+            Tool("app_help", "Entryloc's user guide and help: setting up (TallyPrime, the AI model, the engine), the "
+                 "first statement step by step, what to do when something goes wrong, how the app works, the copy "
+                 "company, approving, learning, voucher "
                  "numbers, the AI model, cloud AI and privacy.", HelpArgs, self.app_help, effect="read"),
             *(t for t in builtin_tools(ledgers) if t.name in CHAT_BUILTINS),
         ]

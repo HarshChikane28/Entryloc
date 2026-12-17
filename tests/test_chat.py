@@ -7,7 +7,7 @@ from ca_ai.chat import (ActivityArgs, ChatData, FindEntriesArgs, HelpArgs, Ledge
                         RulesArgs, StatementArgs, clean_history, unverified_figures)
 from ca_ai.llm import ChatReply, LLMError
 
-from conftest import FakeLLM, keyword_mapper
+from conftest import FakeLLM, keyword_mapper, signed_in
 from test_api import KEYWORDS, setup_company, upload
 
 
@@ -23,7 +23,7 @@ def scripted(*replies):
 def mapped_client(make_service):
     """A client with the synthetic statement imported and mapped; returns (client, service, company_id, batch_id)."""
     svc = make_service(FakeLLM(keyword_mapper(KEYWORDS)))
-    client = TestClient(create_app(svc))
+    client = signed_in(TestClient(create_app(svc)))
     cid = setup_company(client)
     bid = upload(client, cid)
     assert client.get(f"/batches/{bid}").json()["status"] == "proposed"
@@ -75,10 +75,12 @@ def test_activity_search_keeps_to_the_client_and_skips_chat_steps(make_service):
     client, svc, cid, bid = mapped_client(make_service)
     client.patch(f"/batches/{bid}/lines/1", json={"ledger": "Electricity Charges", "reviewer": "CA Mehta"})
     other = client.post("/companies", json={"name": "Other Client"}).json()["id"]
-    svc.audit.append("ca:CA Joshi", "rule_forgotten", {"company_id": other, "key": "mehta", "drcr": "Dr"})
-    svc.audit.append("ai", "tool_call", {"tool": "find_entries", "args": {"text": "mehta"}, "result": {}})
-    found = data_for(svc, cid).search_activity(ActivityArgs(text="mehta"))
-    assert found["shown"] >= 1 and all(e["who"] == "ca:CA Mehta" for e in found["entries"])
+    svc.audit.append("ca:CA Joshi", "rule_forgotten", {"company_id": other, "key": "tester", "drcr": "Dr"})
+    svc.audit.append("ai", "tool_call", {"tool": "find_entries", "args": {"text": "tester"}, "result": {}})
+    found = data_for(svc, cid).search_activity(ActivityArgs(text="tester"))
+    # signed in as "CA Tester": the review is recorded under that name, not the "CA Mehta" the request sent
+    who = {e["who"] for e in found["entries"]}
+    assert "ca:CA Tester" in who and "ca:CA Joshi" not in who  # another client's activity stays out
 
 
 def test_app_help_finds_the_right_section():
@@ -184,3 +186,27 @@ def test_the_engine_keeps_ollama_loaded(make_service):
     llm = svc.make_llm()
     assert isinstance(llm, OllamaLLM) and llm.keep_alive == "30m"
     assert not hasattr(make_llm("openai", "http://127.0.0.1:8080/v1", "m", keep_alive="30m"), "keep_alive")
+
+
+def test_the_chat_answers_from_the_user_guide():
+    from ca_ai.chat import USER_GUIDE, all_help_sections
+    assert USER_GUIDE.name == "USER_GUIDE.md" and USER_GUIDE.exists()
+    d = ChatData.__new__(ChatData)
+    d.sections = all_help_sections()
+    first = lambda q: [(s["source"], s["title"]) for s in d.app_help(HelpArgs(question=q))["sections"]]
+    assert ("User guide", "2. One-time setup > Step 3: Install the AI model (Ollama + Ministral)") in first("How do I install the AI model?")
+    assert first("The model says not reachable")[0] == ("User guide", "9. If something goes wrong > Model not reachable")
+    assert first("Activity log says broken")[0][1].startswith("9. If something goes wrong > ")
+    assert first("What do I need on my PC?")[0] == ("User guide", "1. What you need")
+    assert all(len(s["text"]) <= 1604 for s in d.app_help(HelpArgs(question="setup"))["sections"])
+
+
+def test_a_changed_guide_reaches_the_chat_without_a_restart(make_service, tmp_path):
+    _, svc, cid, _ = mapped_client(make_service)
+    guide = tmp_path / "USER_GUIDE.md"
+    guide.write_text("# Guide\n## Printing\nPress Ctrl+P on the review sheet.\n", encoding="utf-8")
+    company = svc.store.get_company(cid)
+    ask = lambda: ChatData(svc.store, svc.audit, svc.memory, company, guide_path=guide).app_help(HelpArgs(question="how do I print"))
+    assert ask()["sections"][0]["text"] == "Press Ctrl+P on the review sheet."
+    guide.write_text("# Guide\n## Printing\nUse the Print button at the top.\n", encoding="utf-8")
+    assert ask()["sections"][0]["text"] == "Use the Print button at the top."

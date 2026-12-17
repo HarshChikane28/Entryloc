@@ -2,6 +2,10 @@
 
 Private repo for the CA AI App build. **Synthetic data only: never commit or upload real client data.**
 
+**Using Entryloc for the first time?** See [docs/USER_GUIDE.md](docs/USER_GUIDE.md): setup, your first statement, and what to do when something goes wrong.
+
+**Changing the code?** See [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md): architecture, dev setup, tests and how-tos.
+
 ## Backend (v0.1)
 A local service for the CA's PC: **the model decides, code acts, the shadow company checks, the CA approves.**
 It talks only to localhost (Ollama for the model, TallyPrime's XML server for the books), and refuses anything else.

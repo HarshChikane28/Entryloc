@@ -176,6 +176,20 @@ class TallyClient:
                     return value
         raise TallyError(f"the Tally company {company!r} isn't open in TallyPrime")
 
+    def loaded_companies(self) -> dict[str, str]:
+        """Companies open in TallyPrime right now, as {name: books-from date}. Asks without naming a company, so it
+        is safe to send at any time (a request naming an unloaded company once seemed to crash TallyPrime)."""
+        xml = ("<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>"
+               "<ID>CaAiCompanies</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML"
+               "</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=\"CaAiCompanies\" ISMODIFY=\"No\">"
+               "<TYPE>Company</TYPE><FETCH>NAME, BOOKSFROM</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>")
+        try:
+            root = ET.fromstring(sanitize(self._send(xml)))
+        except ET.ParseError as e:
+            raise TallyError(f"can't read Tally's company list: {e}") from None
+        return {" ".join((c.get("NAME") or "").split()): "".join((c.findtext("BOOKSFROM") or "").split())
+                for c in root.iter("COMPANY") if c.get("NAME")}
+
     def voucher_type_settings(self, company: str) -> dict[str, dict]:
         """Each voucher type's numbering: {name: {method: 'Manual' | 'Automatic' | ..., prevent_duplicates: bool}},
         from its Default numbering series."""

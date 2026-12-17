@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from ca_ai.api import create_app
 from ca_ai.tally import TallyClient
 
-from conftest import LEDGERS, STATEMENT_CSV, FakeLLM, keyword_mapper
+from conftest import LEDGERS, STATEMENT_CSV, FakeLLM, keyword_mapper, signed_in
 
 KEYWORDS = {"ELEC": "Electricity Charges", "SALARY": "Salaries", "ATM": "Cash"}
 
@@ -25,7 +25,7 @@ def upload(client, cid, text=STATEMENT_CSV):
 
 def test_full_flow_from_statement_to_live_books(make_service, fake_tally):
     llm = FakeLLM(keyword_mapper(KEYWORDS))
-    client = TestClient(create_app(make_service(llm, TallyClient(fake_tally.url))))
+    client = signed_in(TestClient(create_app(make_service(llm, TallyClient(fake_tally.url)))))
     cid = setup_company(client)
     company = client.get(f"/companies/{cid}").json()
     assert company["shadow_company"] == "Example Traders Pvt Ltd (Shadow)"
@@ -83,7 +83,7 @@ def test_full_flow_from_statement_to_live_books(make_service, fake_tally):
 
 
 def test_tally_errors_in_the_shadow_company_block_approval(make_service, fake_tally):
-    client = TestClient(create_app(make_service(FakeLLM(keyword_mapper({})), TallyClient(fake_tally.url))))
+    client = signed_in(TestClient(create_app(make_service(FakeLLM(keyword_mapper({})), TallyClient(fake_tally.url)))))
     cid = setup_company(client)
     ledgers = [{"name": l.name, "group": l.group} for l in LEDGERS] + [{"name": "Missing Ledger", "group": "Indirect Expenses"}]
     client.put(f"/companies/{cid}/ledgers", json={"ledgers": ledgers})
@@ -97,7 +97,7 @@ def test_tally_errors_in_the_shadow_company_block_approval(make_service, fake_ta
 
 
 def test_ledger_upload_statement_errors_and_xml_preview(make_service):
-    client = TestClient(create_app(make_service(FakeLLM(keyword_mapper(KEYWORDS)))))
+    client = signed_in(TestClient(create_app(make_service(FakeLLM(keyword_mapper(KEYWORDS))))))
     cid = client.post("/companies", json={"name": "Example Traders Pvt Ltd"}).json()["id"]
     r = client.post(f"/companies/{cid}/batches", files={"file": ("s.csv", STATEMENT_CSV.encode(), "text/csv")},
                     data={"bank_ledger": "HDFC Bank"})
@@ -123,20 +123,20 @@ def test_ask_uses_tools(make_service):
 
     replies = [ChatReply("", tool_calls=[{"function": {"name": "calculate", "arguments": {"expression": "245000*1/100"}}}]),
                ChatReply("TDS is Rs 2,450.00.")]
-    client = TestClient(create_app(make_service(FakeLLM(lambda *_: replies.pop(0)))))
+    client = signed_in(TestClient(create_app(make_service(FakeLLM(lambda *_: replies.pop(0))))))
     cid = setup_company(client)
     r = client.post(f"/companies/{cid}/ask", json={"question": "TDS at 1% on Rs 2,45,000?"}).json()
     assert r["answer"] == "TDS is Rs 2,450.00." and r["steps"][0]["result"]["result"] == "2450.00"
 
 
 def test_health(make_service, fake_tally):
-    client = TestClient(create_app(make_service(None, TallyClient(fake_tally.url))))
+    client = signed_in(TestClient(create_app(make_service(None, TallyClient(fake_tally.url)))))
     health = client.get("/health").json()
     assert health["status"] == "ok" and health["tally_running"] is True and health["audit_log"] == "ok"
 
 
 def test_cors_allows_only_local_frontends(make_service):
-    client = TestClient(create_app(make_service()))
+    client = signed_in(TestClient(create_app(make_service())))
     ok = client.get("/health", headers={"Origin": "http://localhost:5173"})
     assert ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
     other = client.get("/health", headers={"Origin": "https://evil.example"})

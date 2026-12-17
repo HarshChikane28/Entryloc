@@ -24,7 +24,7 @@ from ca_ai.report_card import render_markdown, run_report_card
 from ca_ai.service import Service
 from ca_ai.store import Store
 
-from conftest import LEDGERS, FakeLLM, keyword_mapper
+from conftest import LEDGERS, FakeLLM, keyword_mapper, signed_in
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -262,7 +262,7 @@ def test_check_stops_early_when_the_server_is_down():
 def test_model_api_saves_the_choice_and_logs_it(tmp_path, fake_server):
     settings = Settings(data_dir=tmp_path)
     svc = Service.from_settings(settings)
-    client = TestClient(create_app(svc))
+    client = signed_in(TestClient(create_app(svc)))
     info = client.get("/model").json()
     assert info["provider"] == "ollama" and info["model"] == "ministral-3:8b" and info["source"] == "environment"
     assert {p["id"] for p in info["providers"]} == {"ollama", "openai"}
@@ -279,7 +279,7 @@ def test_model_api_saves_the_choice_and_logs_it(tmp_path, fake_server):
     saved = json.loads(settings.model_choice_path.read_text(encoding="utf-8"))
     assert saved == {"provider": "openai", "url": fake_server.url, "model": "my-model"}
     entry = [e for e in AuditLog(settings.audit_path).entries() if e["action"] == "model_changed"][-1]
-    assert entry["actor"] == "ca:Dev Test" and entry["details"]["to"]["model"] == "my-model"
+    assert entry["actor"] == "ca:CA Tester" and entry["details"]["to"]["model"] == "my-model"
 
     # A restart keeps the app's choice.
     again = Service.from_settings(Settings(data_dir=tmp_path))
@@ -291,13 +291,14 @@ def test_model_api_saves_the_choice_and_logs_it(tmp_path, fake_server):
 
 
 def test_model_api_refuses_bad_choices(tmp_path):
-    client = TestClient(create_app(Service.from_settings(Settings(data_dir=tmp_path))))
+    client = signed_in(TestClient(create_app(Service.from_settings(Settings(data_dir=tmp_path)))))
     r = client.put("/model", json={"provider": "openai", "url": "https://api.example.com/v1", "model": "m", "reviewer": "A"})
     assert r.status_code == 400 and "this PC" in r.json()["detail"]
     r = client.put("/model", json={"provider": "magic", "model": "m", "reviewer": "A"})
     assert r.status_code == 400
-    r = client.put("/model", json={"provider": "ollama", "model": "m", "reviewer": "  "})
-    assert r.status_code == 400 and "reviewer" in r.json()["detail"]
+    # The name recorded is the signed-in user's, never the one the request sends (or leaves out).
+    r = client.put("/model", json={"provider": "ollama", "model": "m"})
+    assert r.status_code != 422  # no reviewer field needed: the signed-in user signs it
     r = client.post("/model/check", json={"provider": "openai"})
     assert r.status_code == 400
 
@@ -320,7 +321,7 @@ def test_check_endpoint_runs_against_a_server(tmp_path, fake_server):
         return 200, _completion("ready")
 
     fake_server.chat = chat
-    client = TestClient(create_app(Service.from_settings(Settings(data_dir=tmp_path))))
+    client = signed_in(TestClient(create_app(Service.from_settings(Settings(data_dir=tmp_path)))))
     r = client.post("/model/check", json={"provider": "openai", "url": fake_server.url, "model": "my-model"})
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
     assert client.get("/model").json()["model"] == "ministral-3:8b"  # checking doesn't switch the model
