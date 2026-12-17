@@ -163,8 +163,15 @@ def fake_tally():
 def make_service(tmp_path):
     def make(llm=None, tally=None, educational_mode=True, tool_examples=()):
         settings = Settings(data_dir=tmp_path, tally_educational_mode=educational_mode)
-        return Service(settings, Store(settings.db_path), AuditLog(settings.audit_path), llm, tally, tool_examples)
+        svc = Service(settings, Store(settings.db_path), AuditLog(settings.audit_path), llm, tally, tool_examples)
+        svc.quickbooks = _no_quickbooks  # tests never touch the QuickBooks connection on this PC
+        return svc
     return make
+
+
+def _no_quickbooks(realm_id):
+    from ca_ai.quickbooks import QuickBooksError
+    raise QuickBooksError(f"QuickBooks company {realm_id} isn't connected (test)")
 
 
 TEST_USER = {"username": "tester", "display_name": "CA Tester", "password": "a-long-test-password"}

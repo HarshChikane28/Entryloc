@@ -147,7 +147,7 @@ def test_tally_and_quickbooks_clients_are_kept_apart(make_service, monkeypatch, 
     assert client.get("/quickbooks/connections").json()["connected"] == []
     qbid = r.json()["id"]
     r = client.post(f"/companies/{qbid}/ledgers/sync")
-    assert r.status_code == 409 and "QuickBooks client" in r.json()["detail"]
+    assert r.status_code == 503 and "QuickBooks" in r.json()["detail"]  # reads QuickBooks (not connected in tests)
 
 
 def test_old_databases_get_the_new_columns(tmp_path):

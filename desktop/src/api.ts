@@ -113,6 +113,8 @@ export type PostResult = {
   at: string;
   verified?: boolean;
   ledgers?: unknown[];
+  software?: "quickbooks";
+  posted?: Record<string, { id: string; doc_number: string; read_back_ok: boolean }>;
 };
 
 export type Summary = {

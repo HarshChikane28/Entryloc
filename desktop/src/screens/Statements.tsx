@@ -52,6 +52,7 @@ export function Statements() {
 }
 
 function Upload({ companyId, onUploaded }: { companyId: number; onUploaded: (b: Batch) => void }) {
+  const { software } = useApp();
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [bank, setBank] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -87,7 +88,7 @@ function Upload({ companyId, onUploaded }: { companyId: number; onUploaded: (b: 
           <input ref={fileInput} className="text" type="file" accept=".csv,.xlsx,.xls" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
         <label className="field" style={{ flex: "1 1 220px" }}>
-          <span>Bank ledger in Tally</span>
+          <span>{software === "quickbooks" ? "Bank account in QuickBooks" : "Bank ledger in Tally"}</span>
           <select className="text" value={bank} onChange={(e) => setBank(e.target.value)}>
             {ledgers.length === 0 && <option value="">No cash or bank ledgers: read them from Tally first</option>}
             {ledgers.map((l) => <option key={l.name}>{l.name}</option>)}
