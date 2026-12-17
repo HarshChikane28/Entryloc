@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS companies (
     tally_company TEXT NOT NULL,
     shadow_company TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    voucher_numbering TEXT NOT NULL DEFAULT 'next_free'
+    voucher_numbering TEXT NOT NULL DEFAULT 'next_free',
+    software TEXT NOT NULL DEFAULT 'tally',
+    quickbooks_realm TEXT
 );
 CREATE TABLE IF NOT EXISTS ledgers (
     company_id INTEGER NOT NULL REFERENCES companies(id),
@@ -143,6 +145,8 @@ class Company:
     shadow_company: str
     created_at: str
     voucher_numbering: str = "next_free"  # see numbering.py
+    software: str = "tally"                # "tally" or "quickbooks": the books this client keeps
+    quickbooks_realm: str | None = None    # the QuickBooks company id, for QuickBooks clients
 
 
 @dataclass
@@ -244,8 +248,11 @@ class Store:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
             # Databases made before 2026-11-16 lack these columns.
+            # Databases made before 2026-12-17 lack software and quickbooks_realm (every client was a Tally client).
             for table, column, ddl in (("companies", "voucher_numbering", "TEXT NOT NULL DEFAULT 'next_free'"),
-                                       ("lines", "voucher_number", "TEXT")):
+                                       ("lines", "voucher_number", "TEXT"),
+                                       ("companies", "software", "TEXT NOT NULL DEFAULT 'tally'"),
+                                       ("companies", "quickbooks_realm", "TEXT")):
                 if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
@@ -264,12 +271,15 @@ class Store:
             conn.close()
 
     # ---- companies
-    def create_company(self, name: str, tally_company: str, shadow_company: str) -> Company:
+    def create_company(self, name: str, tally_company: str, shadow_company: str, software: str = "tally",
+                       quickbooks_realm: str | None = None) -> Company:
         created = now_utc()
         with self.connect() as conn:
-            cur = conn.execute("INSERT INTO companies (name, tally_company, shadow_company, created_at) VALUES (?, ?, ?, ?)",
-                               (name, tally_company, shadow_company, created))
-            return Company(cur.lastrowid, name, tally_company, shadow_company, created)
+            cur = conn.execute("INSERT INTO companies (name, tally_company, shadow_company, created_at, software, "
+                               "quickbooks_realm) VALUES (?, ?, ?, ?, ?, ?)",
+                               (name, tally_company, shadow_company, created, software, quickbooks_realm))
+            return Company(cur.lastrowid, name, tally_company, shadow_company, created, "next_free", software,
+                           quickbooks_realm)
 
     def get_company(self, company_id: int) -> Company:
         with self.connect() as conn:

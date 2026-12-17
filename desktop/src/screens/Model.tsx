@@ -114,14 +114,13 @@ export function ModelScreen() {
             {busy === "check" ? "Checking… (a few minutes on a CPU)" : "Check this model"}
           </button>
           <button className="btn primary" disabled={!!busy || !model.trim() || !changed || !reviewer}
-            title={!reviewer ? "Type your name in “Reviewing as” first" : !changed ? "This is already the model in use" : undefined}
+            title={!changed ? "This is already the model in use" : undefined}
             onClick={save}>{busy === "save" ? "Saving…" : "Use this model"}</button>
           <span className="spacer" />
           {info?.source === "app" && (
             <button className="btn ghost" disabled={!!busy || !reviewer} onClick={reset}>Back to the default model</button>
           )}
         </div>
-        {!reviewer && <div className="small" style={{ marginTop: 6, color: "var(--amber)" }}>Type your name in “Reviewing as” to change the model. The change is written to the activity log.</div>}
 
         {check && (
           <div className={check.ok ? "ok-box" : "warn-box"} style={{ marginTop: 14 }}>

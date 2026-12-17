@@ -112,8 +112,11 @@ class _FakeTallyHandler(BaseHTTPRequestHandler):
                                            extra="<LINEERROR>Could not set &apos;GSTIN&apos;</LINEERROR>")
             else:
                 xml = IMPORT_RESULT.format(created=body.count("<LEDGER "), errors=0, extra="")
-        elif "<TYPE>Company</TYPE>" in body:
-            xml = COMPANY_EXPORT
+        elif "<TYPE>Company</TYPE>" in body:  # the open companies: server.loaded_companies, or the default pair
+            xml = ("<ENVELOPE><BODY><DATA><COLLECTION>" + "".join(
+                f'<COMPANY NAME="{n}"><BOOKSFROM>20230401</BOOKSFROM></COMPANY>'
+                for n in self.server.loaded_companies) + "</COLLECTION></DATA></BODY></ENVELOPE>"
+                   if self.server.loaded_companies is not None else COMPANY_EXPORT)
         elif "<TALLYREQUEST>Import Data</TALLYREQUEST>" in body:
             if "Missing Ledger" in body:
                 xml = IMPORT_RESULT.format(created=0, errors=1,
@@ -146,6 +149,7 @@ def fake_tally():
     server.requests = []
     server.voucher_settings = {}  # {company: {voucher type: (method, prevent duplicates)}}
     server.voucher_numbers = {}   # {company: {voucher type: [numbers already used]}}
+    server.loaded_companies = None  # None: the default pair (COMPANY_EXPORT); or a list of open company names
     server.ledger_exports = {}   # {company: [(ledger, group)]}; others get LEDGER_EXPORT
     server.url = f"http://127.0.0.1:{server.server_address[1]}"
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -161,3 +165,16 @@ def make_service(tmp_path):
         settings = Settings(data_dir=tmp_path, tally_educational_mode=educational_mode)
         return Service(settings, Store(settings.db_path), AuditLog(settings.audit_path), llm, tally, tool_examples)
     return make
+
+
+TEST_USER = {"username": "tester", "display_name": "CA Tester", "password": "a-long-test-password"}
+
+
+def signed_in(client, user: dict = TEST_USER):
+    """The API needs a signed-in user: create the first user (or sign in) and send its session with every request."""
+    status = client.get("/auth/status").json()
+    r = client.post("/auth/login" if status["has_users"] else "/auth/setup",
+                    json=user if not status["has_users"] else {"username": user["username"], "password": user["password"]})
+    assert r.status_code in (200, 201), r.text
+    client.headers["Authorization"] = f"Bearer {r.json()['token']}"
+    return client

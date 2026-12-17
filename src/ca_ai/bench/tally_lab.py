@@ -147,12 +147,7 @@ class TallyLab:
     # ---- state
     def loaded_companies(self) -> dict[str, str]:
         """Companies open in Tally, with their books-from date. Asks without naming a company."""
-        xml = ("<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>"
-               "<ID>CaAiCompanies</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML"
-               "</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=\"CaAiCompanies\" ISMODIFY=\"No\">"
-               "<TYPE>Company</TYPE><FETCH>NAME, BOOKSFROM</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>")
-        root = ET.fromstring(sanitize(self.client.send(xml)))
-        return {" ".join((c.get("NAME") or "").split()): _t(c, "BOOKSFROM") for c in root.iter("COMPANY") if c.get("NAME")}
+        return self.client.loaded_companies()
 
     def require_company(self) -> None:
         """Stop unless the test company is open with the expected books-from date (requests for a company that

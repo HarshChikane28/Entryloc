@@ -6,7 +6,7 @@ from ca_ai.api import create_app
 from ca_ai.numbering import next_free, settings_differ
 from ca_ai.tally import TallyClient
 
-from conftest import LEDGERS, STATEMENT_CSV, FakeLLM, keyword_mapper
+from conftest import LEDGERS, STATEMENT_CSV, FakeLLM, keyword_mapper, signed_in
 
 LIVE, COPY = "Example Traders Pvt Ltd", "Example Traders Pvt Ltd (Shadow)"
 KEYWORDS = {"ELEC": "Electricity Charges", "SALARY": "Salaries", "ATM": "Cash", "SHAH": "Shah Metals (Sundry Creditors)"}
@@ -23,7 +23,7 @@ def test_next_free_and_settings_rules():
 
 
 def reviewed_batch(make_service, fake_tally):
-    client = TestClient(create_app(make_service(FakeLLM(keyword_mapper(KEYWORDS)), TallyClient(fake_tally.url))))
+    client = signed_in(TestClient(create_app(make_service(FakeLLM(keyword_mapper(KEYWORDS)), TallyClient(fake_tally.url)))))
     cid = client.post("/companies", json={"name": LIVE}).json()["id"]
     client.put(f"/companies/{cid}/ledgers", json={"ledgers": [{"name": l.name, "group": l.group} for l in LEDGERS]})
     bid = client.post(f"/companies/{cid}/batches", files={"file": ("s.csv", STATEMENT_CSV.encode(), "text/csv")},

@@ -13,6 +13,7 @@ from typing import Sequence
 from . import __version__
 from .agent import Agent, ToolExample, ToolRegistry, load_examples
 from .audit import AuditLog
+from .auth import Users
 from .chat import ChatData, run_chat, warm_up
 from .checks import Check, run_checks
 from .config import EgressBlocked, Settings
@@ -30,6 +31,9 @@ from .vouchers import Voucher, voucher_for_line
 
 TOOL_EXAMPLES = Path(__file__).parent / "teach" / "tool_examples.json"
 LOCKED = {"approved", "posted", "post_failed"}
+
+
+SOFTWARE = ("tally", "quickbooks")
 
 
 class WorkflowError(Exception):
@@ -53,6 +57,7 @@ class Service:
         self.llm = llm
         self.tally = tally
         self.memory = Memory(store)
+        self.users = Users(store.connect)
         self.tool_examples = list(tool_examples)
         self.model_choice = self._saved_model_choice() or self._env_model_choice()
 
@@ -221,17 +226,46 @@ class Service:
     def company(self, company_id: int) -> dict:
         return asdict(self._company(company_id))
 
-    def create_company(self, name: str, tally_company: str | None = None, shadow_company: str | None = None) -> dict:
+    def create_company(self, name: str, tally_company: str | None = None, shadow_company: str | None = None,
+                       software: str = "tally", quickbooks_realm: str | None = None, actor: str = "system") -> dict:
         name = " ".join((name or "").split())
         if not name:
             raise WorkflowError("the company name is empty")
+        if software not in SOFTWARE:
+            raise WorkflowError(f"software must be one of: {', '.join(SOFTWARE)}")
+        if software == "quickbooks":
+            realm = (quickbooks_realm or "").strip()
+            if not realm.isdigit():
+                raise WorkflowError("choose the QuickBooks company this client keeps its books in")
+            if any(c.quickbooks_realm == realm for c in self.store.list_companies()):
+                raise WorkflowError("that QuickBooks company is already set up as a client", 409)
+            company = self.store.create_company(name, " ".join((tally_company or name).split()), "", "quickbooks", realm)
+            self.audit.append(actor, "company_created", asdict(company))
+            return asdict(company)
         tally_company = " ".join((tally_company or name).split())
         shadow_company = " ".join((shadow_company or f"{tally_company} (Shadow)").split())
         if shadow_company.lower() == tally_company.lower():
             raise WorkflowError("the shadow company must be a different Tally company from the live one")
         company = self.store.create_company(name, tally_company, shadow_company)
-        self.audit.append("system", "company_created", asdict(company))
+        self.audit.append(actor, "company_created", asdict(company))
         return asdict(company)
+
+    def list_companies(self, software: str | None = None) -> list[dict]:
+        if software is not None and software not in SOFTWARE:
+            raise WorkflowError(f"software must be one of: {', '.join(SOFTWARE)}")
+        return [asdict(c) for c in self.store.list_companies() if software is None or c.software == software]
+
+    def quickbooks_connections(self) -> dict:
+        """QuickBooks companies connected on this PC (`python -m ca_ai qb connect`), and which are clients already.
+        Reads the local token file only: no call to Intuit, and no token values."""
+        from .quickbooks import TokenStore
+        try:
+            connected = TokenStore().status()
+        except (OSError, ValueError) as e:
+            raise WorkflowError(f"couldn't read the QuickBooks connections on this PC: {e}", 503) from None
+        clients = {c.quickbooks_realm: c.id for c in self.store.list_companies() if c.quickbooks_realm}
+        return {"connected": [{**c, "client_id": clients.get(c["realm_id"])} for c in connected],
+                "how_to_connect": "In PowerShell, in Entryloc's folder: .venv\\Scripts\\python -m ca_ai qb connect"}
 
     def set_voucher_numbering(self, company_id: int, choice: str, reviewer: str) -> dict:
         """The CA chooses how this client's vouchers are numbered (numbering.CHOICES)."""
@@ -303,10 +337,38 @@ class Service:
         self.audit.append("system", "ledgers_set", {"company_id": company_id, "count": count, "source": source})
         return {"company_id": company_id, "count": count}
 
-    def sync_ledgers_from_tally(self, company_id: int) -> dict:
-        company = self._company(company_id)
+    def loaded_companies(self) -> list[dict]:
+        """The TallyPrime companies that are open right now."""
         if self.tally is None:
             raise WorkflowError("Tally isn't configured", 503)
+        try:
+            found = self.tally.loaded_companies()
+        except TallyError as e:
+            raise WorkflowError(str(e), 503) from None
+        return [{"name": n, "books_from": b} for n, b in sorted(found.items(), key=lambda kv: kv[0].casefold())]
+
+    def _require_loaded(self, *names: str) -> None:
+        """Entryloc sends nothing to TallyPrime for a company that isn't open there."""
+        try:
+            loaded = {" ".join(n.split()).casefold() for n in self.tally.loaded_companies()}
+        except TallyError as e:
+            raise WorkflowError(str(e), 503) from None
+        for name in names:
+            if " ".join(name.split()).casefold() not in loaded:
+                raise WorkflowError(f"Open {name} in TallyPrime first: it isn't loaded, so Entryloc didn't send anything.", 409)
+
+    @staticmethod
+    def _tally_only(company: Company, what: str = "Posting") -> None:
+        if company.software != "tally":
+            raise WorkflowError(f"{what} for a QuickBooks client isn't built in the app yet. You can upload its ledger "
+                                "list (CSV or Excel) and review its statements here.", 409)
+
+    def sync_ledgers_from_tally(self, company_id: int) -> dict:
+        company = self._company(company_id)
+        self._tally_only(company, "Reading ledgers from Tally")
+        if self.tally is None:
+            raise WorkflowError("Tally isn't configured", 503)
+        self._require_loaded(company.tally_company)
         try:
             ledgers = self.tally.fetch_ledgers(company.tally_company)
         except TallyError as e:
@@ -484,9 +546,11 @@ class Service:
             raise WorkflowError("fix these before posting to the shadow company", 409,
                                 [f"line {c.line_no}: {c.message}" if c.line_no else c.message for c in errors])
         company = self._company(batch.company_id)
+        self._tally_only(company)
         vouchers = self._vouchers(batch)
         if self.tally is None:
             raise WorkflowError("Tally isn't configured", 503)
+        self._require_loaded(company.shadow_company, company.tally_company)  # numbering reads both
         try:
             if company.voucher_numbering in ("next_free", "batch_pattern"):
                 vouchers = self._number_vouchers(batch, company, vouchers)
@@ -531,9 +595,11 @@ class Service:
         if batch.status != "approved":
             raise WorkflowError("only an approved batch can be posted to the live books", 409)
         company = self._company(batch.company_id)
+        self._tally_only(company)
         vouchers = self._vouchers(batch)
         if self.tally is None:
             raise WorkflowError("Tally isn't configured", 503)
+        self._require_loaded(company.tally_company)
         try:
             self._numbers_still_free(company, vouchers)
             ledgers = self._create_in_tally(batch, company.tally_company, "live_result", f"ca:{reviewer}")

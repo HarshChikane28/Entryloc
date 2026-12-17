@@ -7,3 +7,5 @@ build/
 dist/
 # local app data: SQLite database and audit log (never commit client data)
 data/
+# the packaged engine (built by packaging/build_engine.ps1; shipped inside the installer, not in git)
+desktop/src-tauri/engine/

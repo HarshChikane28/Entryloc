@@ -1,5 +1,7 @@
 import { createContext, useContext } from "react";
-import type { Company, Health } from "./api";
+import type { Company, Health, Software, User } from "./api";
+
+export const BOOKS: Record<Software, string> = { tally: "TallyPrime", quickbooks: "QuickBooks" };
 
 export type Screen =
   | { name: "statements" }
@@ -10,7 +12,11 @@ export type Screen =
   | { name: "chat" };
 
 export type AppState = {
+  /** The signed-in user's name: every review and approval is recorded under it. */
   reviewer: string;
+  user: User;
+  /** The books this session works on: the main page shows that software's clients only. */
+  software: Software;
   company: Company | null;
   companies: Company[];
   health: Health | null;

@@ -7,7 +7,7 @@ from ca_ai.mapping import NEW_LEDGER
 from ca_ai.new_ledgers import NewLedgerError, check_group, clean_details, name_in_text, to_tally_xml
 from ca_ai.tally import TallyClient
 
-from conftest import LEDGERS, FakeLLM
+from conftest import LEDGERS, FakeLLM, signed_in
 
 # Dates on the 1st, 2nd and 31st, as TallyPrime's educational mode requires.
 NEW_PARTY_CSV = """Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.,Closing Balance
@@ -32,7 +32,7 @@ def model(messages, schema, tools):
 
 
 def start(make_service, fake_tally):
-    client = TestClient(create_app(make_service(FakeLLM(model), TallyClient(fake_tally.url))))
+    client = signed_in(TestClient(create_app(make_service(FakeLLM(model), TallyClient(fake_tally.url)))))
     cid = client.post("/companies", json={"name": "Example Traders Pvt Ltd"}).json()["id"]
     client.put(f"/companies/{cid}/ledgers", json={"ledgers": [{"name": l.name, "group": l.group} for l in LEDGERS]})
     r = client.post(f"/companies/{cid}/batches", files={"file": ("oct.csv", NEW_PARTY_CSV.encode(), "text/csv")},

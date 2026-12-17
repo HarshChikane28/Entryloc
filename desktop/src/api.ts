@@ -43,6 +43,8 @@ export type ModelCheck = {
   checks: Array<{ name: string; ok: boolean; seconds: number; detail: string }>;
 };
 
+export type Software = "tally" | "quickbooks";
+
 export type Company = {
   id: number;
   name: string;
@@ -50,6 +52,20 @@ export type Company = {
   shadow_company: string;
   created_at: string;
   voucher_numbering: string;
+  software: Software;
+  quickbooks_realm: string | null;
+};
+
+export type User = { id: number; username: string; display_name: string };
+export type UserRow = User & { created_at: string; created_by: string | null };
+export type AccessKey = { id: number; name: string; created_at: string; last_used: string | null };
+export type NewAccessKey = { key: string; id: number; name: string; saved_to: string | null };
+export type QuickBooksConnection = {
+  realm_id: string;
+  environment: string;
+  access_valid_for_min: number;
+  refresh_valid_for_days: number;
+  client_id: number | null;
 };
 
 export type Ledger = { name: string; group: string; is_cash_or_bank: boolean };
@@ -155,12 +171,27 @@ export class ApiError extends Error {
   }
 }
 
+// The session of whoever signed in. Kept for this window only: closing the app signs out.
+const SESSION_KEY = "entryloc.session";
+export const session = {
+  get: () => sessionStorage.getItem(SESSION_KEY),
+  set: (token: string) => sessionStorage.setItem(SESSION_KEY, token),
+  clear: () => sessionStorage.removeItem(SESSION_KEY),
+};
+/** Fired when the engine says the session is no longer valid (timed out, signed out elsewhere). */
+export const SIGNED_OUT_EVENT = "entryloc:signed-out";
+
+function authHeaders(): Record<string, string> {
+  const token = session.get();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function call<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
   let res: Response;
   try {
     res = await fetch(API_BASE + path, {
       method,
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers: { ...authHeaders(), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
   } catch {
@@ -170,6 +201,10 @@ async function call<T>(method: string, path: string, body?: unknown, form?: Form
   }
   const text = await res.text();
   const data = text ? safeJson(text) : null;
+  if (res.status === 401 && !path.startsWith("/auth/")) {
+    session.clear();
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  }
   if (!res.ok) {
     const detail = typeof data?.detail === "string" ? data.detail : `Request failed (${res.status})`;
     const problems = Array.isArray(data?.problems) ? data.problems.map(String) : Array.isArray(data?.detail) ?
@@ -189,8 +224,31 @@ function safeJson(text: string) {
 
 const enc = encodeURIComponent;
 
+/** For downloads that can't go through call(): the same session header. */
+export async function authFetch(path: string): Promise<Response> {
+  return fetch(API_BASE + path, { headers: authHeaders() });
+}
+
 export const api = {
   health: () => call<Health>("GET", "/health"),
+  tallyCompanies: () => call<{ name: string; books_from: string }[]>("GET", "/tally/companies"),
+  authStatus: () => call<{ has_users: boolean; user: User | null }>("GET", "/auth/status"),
+  setup: (username: string, display_name: string, password: string) =>
+    call<{ token: string; user: User }>("POST", "/auth/setup", { username, display_name, password }),
+  login: (username: string, password: string) => call<{ token: string; user: User }>("POST", "/auth/login", { username, password }),
+  logout: () => call<{ signed_out: boolean }>("POST", "/auth/logout"),
+  users: () => call<UserRow[]>("GET", "/users"),
+  addUser: (username: string, display_name: string, password: string) =>
+    call<User>("POST", "/users", { username, display_name, password }),
+  accessKeys: () => call<AccessKey[]>("GET", "/users/me/keys"),
+  createAccessKey: (name: string, save_for_plugin: boolean) =>
+    call<NewAccessKey>("POST", "/users/me/keys", { name, save_for_plugin }),
+  revokeAccessKey: (id: number) => call<{ revoked: boolean; plugin_file_removed: boolean }>("DELETE", `/users/me/keys/${id}`),
+  resetPassword: (username: string, new_password: string) =>
+    call<{ reset: boolean }>("POST", `/users/${encodeURIComponent(username)}/password`, { new_password }),
+  changePassword: (old_password: string, new_password: string) =>
+    call<{ changed: boolean }>("POST", "/users/me/password", { old_password, new_password }),
+  quickbooksConnections: () => call<{ connected: QuickBooksConnection[]; how_to_connect: string }>("GET", "/quickbooks/connections"),
   chat: (companyId: number, question: string, history: Array<{ role: string; content: string }>) =>
     call<ChatAnswer>("POST", `/companies/${companyId}/chat`, { question, history }),
   chatWarmUp: (companyId: number) => call<{ started: boolean }>("POST", `/companies/${companyId}/chat/warm-up`),
@@ -201,9 +259,11 @@ export const api = {
   checkModel: (body?: { provider: string; url: string; model: string }) => call<ModelCheck>("POST", "/model/check", body ?? {}),
   setModel: (body: { provider: string; url: string; model: string; reviewer: string }) => call<ModelInfo>("PUT", "/model", body),
   resetModel: (reviewer: string) => call<ModelInfo>("POST", "/model/reset", { reviewer }),
-  companies: () => call<Company[]>("GET", "/companies"),
+  companies: (software?: Software) => call<Company[]>("GET", `/companies${software ? `?software=${software}` : ""}`),
   createCompany: (name: string, tally_company?: string, shadow_company?: string) =>
     call<Company>("POST", "/companies", { name, tally_company: tally_company || undefined, shadow_company: shadow_company || undefined }),
+  createQuickBooksClient: (name: string, quickbooks_realm: string) =>
+    call<Company>("POST", "/companies", { name, software: "quickbooks", quickbooks_realm }),
   numberingChoices: () => call<NumberingChoice[]>("GET", "/voucher-numbering"),
   setNumbering: (id: number, voucher_numbering: string, reviewer: string) =>
     call<Company>("PUT", `/companies/${id}/voucher-numbering`, { voucher_numbering, reviewer }),
@@ -237,7 +297,7 @@ export const api = {
   postShadow: (id: number) => call<Batch>("POST", `/batches/${id}/post-shadow`),
   approve: (id: number, reviewer: string) => call<Batch>("POST", `/batches/${id}/approve`, { reviewer }),
   postLive: (id: number, reviewer: string) => call<Batch>("POST", `/batches/${id}/post-live`, { reviewer, confirm: true }),
-  tallyXmlUrl: (id: number, target: "shadow" | "live") => `${API_BASE}/batches/${id}/tally.xml?target=${target}`,
+  tallyXmlPath: (id: number, target: "shadow" | "live") => `/batches/${id}/tally.xml?target=${target}`,
   audit: (limit = 200, offset = 0) => call<AuditEntry[]>("GET", `/audit?limit=${limit}&offset=${offset}`),
   auditVerify: () => call<{ ok: boolean; problems: string[] }>("GET", "/audit/verify"),
 };

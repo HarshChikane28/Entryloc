@@ -40,6 +40,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "shortDescription": "Local AI bookkeeping for accountants"
+    "shortDescription": "Local AI bookkeeping for accountants",
+    "resources": {
+      "engine/entryloc-engine/": "engine/entryloc-engine/"
+    }
   }
 }

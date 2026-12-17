@@ -11,6 +11,10 @@ from .tables import read_table
 CASH_BANK_GROUPS = {"cash-in-hand", "bank accounts", "bank od a/c", "bank occ a/c"}
 
 
+class LedgerFileError(ValueError):
+    """The uploaded file isn't a ledger list."""
+
+
 @dataclass(frozen=True)
 class Ledger:
     name: str
@@ -41,19 +45,45 @@ def clean_ledgers(ledgers: Iterable[Ledger]) -> list[Ledger]:
     return out
 
 
+NOT_A_LEDGER_LIST = ("This looks like a bank statement, not a ledger list. Upload a file with a ledger name "
+                     "column and a group column (CSV or Excel).")
+_DATE_LIKE = re.compile(r"^\d{1,4}[-/. ]\d{1,2}[-/. ]\d{1,4}$|^\d{1,2}[-/. ][a-z]{3,9}[-/. ]\d{2,4}$")
+_NUMBER_LIKE = re.compile(r"^[\d,.\s]+(dr|cr)?$")
+_STATEMENT_WORDS = ("statement of account", "account no", "narration", "withdrawal", "deposit amt", "closing balance",
+                    "opening balance", "chq", "value date", "transaction date", "synthetic")
+
+
+def _looks_junk(name: str) -> bool:
+    text = " ".join(str(name).lower().split())
+    return bool(_DATE_LIKE.match(text) or _NUMBER_LIKE.match(text) or text.startswith(_STATEMENT_WORDS))
+
+
 def read_ledgers(data: bytes, filename: str) -> list[Ledger]:
     """CSV/Excel with 'ledger' (or 'name') and 'group' (or 'parent' / 'under') columns,
-    or just one ledger name per row."""
+    or just one ledger name per row. Anything else (a bank statement, say) is refused with LedgerFileError."""
     rows = [r for r in read_table(data, filename) if any(str(c).strip() for c in r)]
     if not rows:
         return []
     header = [_norm(c) for c in rows[0]]
     name_col = next((i for i, h in enumerate(header) if h in ("ledger", "ledger name", "name", "ledgers")), None)
     group_col = next((i for i, h in enumerate(header) if h in ("group", "group name", "parent", "under")), None)
-    if name_col is None:
-        return clean_ledgers(Ledger(str(r[0])) for r in rows)
 
     def cell(row: list[object], col: int | None) -> str:
         return str(row[col]) if col is not None and col < len(row) and row[col] is not None else ""
 
-    return clean_ledgers(Ledger(cell(r, name_col), cell(r, group_col)) for r in rows[1:])
+    if name_col is None:
+        # No header: only a plain list is fine, one ledger name per row (extra columns mean a table of something else).
+        if sum(1 for r in rows if sum(1 for c in r if str(c).strip()) > 1) > len(rows) // 4:
+            raise LedgerFileError(NOT_A_LEDGER_LIST)
+        found = clean_ledgers(Ledger(str(r[0])) for r in rows)
+        body = rows
+    else:
+        found = clean_ledgers(Ledger(cell(r, name_col), cell(r, group_col)) for r in rows[1:])
+        body = rows[1:]
+        if group_col is not None and found and sum(1 for led in found if led.group) * 2 < len(found):
+            raise LedgerFileError(NOT_A_LEDGER_LIST)
+    names = [cell(r, name_col) if name_col is not None else str(r[0]) for r in body]
+    names = [n for n in names if n.strip()]
+    if names and sum(1 for n in names if _looks_junk(n)) * 4 >= len(names):
+        raise LedgerFileError(NOT_A_LEDGER_LIST)
+    return found

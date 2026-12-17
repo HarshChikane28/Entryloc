@@ -8,7 +8,7 @@ from ca_ai.api import create_app
 from ca_ai.mapping import NEW_LEDGER, clean_party_name
 from ca_ai.tally import TallyClient
 
-from conftest import LEDGERS, FakeLLM
+from conftest import LEDGERS, FakeLLM, signed_in
 
 # Dates on the 1st, 2nd and 31st, as TallyPrime's educational mode requires.
 CSV = """Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.,Closing Balance
@@ -36,7 +36,7 @@ def model(messages, schema, tools):
 
 def start(make_service, fake_tally):
     svc = make_service(FakeLLM(model), TallyClient(fake_tally.url))
-    client = TestClient(create_app(svc))
+    client = signed_in(TestClient(create_app(svc)))
     cid = client.post("/companies", json={"name": "Example Traders Pvt Ltd"}).json()["id"]
     client.put(f"/companies/{cid}/ledgers", json={"ledgers": [{"name": l.name, "group": l.group} for l in LEDGERS]})
     r = client.post(f"/companies/{cid}/batches", files={"file": ("oct.csv", CSV.encode(), "text/csv")},
@@ -114,7 +114,7 @@ def second_look_model(messages, schema, tools):
 def test_name_match_and_second_look(make_service, fake_tally):
     llm = FakeLLM(second_look_model)
     svc = make_service(llm, TallyClient(fake_tally.url))
-    client = TestClient(create_app(svc))
+    client = signed_in(TestClient(create_app(svc)))
     cid = client.post("/companies", json={"name": "Example Traders Pvt Ltd"}).json()["id"]
     client.put(f"/companies/{cid}/ledgers", json={"ledgers": [{"name": l.name, "group": l.group} for l in LEDGERS]})
     r = client.post(f"/companies/{cid}/batches", files={"file": ("oct.csv", SECOND_CSV.encode(), "text/csv")},
@@ -159,7 +159,7 @@ def test_ask_ca_on_a_named_line_gets_a_second_look(make_service, fake_tally):
 
     llm = FakeLLM(asks_first)
     svc = make_service(llm, TallyClient(fake_tally.url))
-    client = TestClient(create_app(svc))
+    client = signed_in(TestClient(create_app(svc)))
     cid = client.post("/companies", json={"name": "Example Traders Pvt Ltd"}).json()["id"]
     client.put(f"/companies/{cid}/ledgers", json={"ledgers": [{"name": l.name, "group": l.group} for l in LEDGERS]})
     bid = client.post(f"/companies/{cid}/batches", files={"file": ("oct.csv", csv.encode(), "text/csv")},

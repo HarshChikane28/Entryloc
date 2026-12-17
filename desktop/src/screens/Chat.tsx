@@ -103,7 +103,7 @@ export function Chat() {
       <ErrorBox error={error} onClose={() => setError(null)} />
 
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
-        <textarea className="text" rows={2} value={question} placeholder="Ask about this client's books, e.g. “What did we pay Shah Metals in October?”"
+        <textarea className="text" rows={2} value={question} placeholder="Ask about this client's books, e.g. “How much did we pay suppliers in October?”"
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(question); } }} />
         <div className="stack" style={{ minWidth: 120 }}>
