@@ -1,0 +1,558 @@
+{
+ "Header": {
+  "Time": "2026-12-18T09:59:13-08:00",
+  "ReportName": "TrialBalance",
+  "ReportBasis": "Accrual",
+  "StartPeriod": "2026-01-01",
+  "EndPeriod": "2026-12-18",
+  "SummarizeColumnsBy": "Total",
+  "Currency": "GBP",
+  "Option": [
+   {
+    "Name": "NoReportData",
+    "Value": "false"
+   }
+  ]
+ },
+ "Columns": {
+  "Column": [
+   {
+    "ColTitle": "",
+    "ColType": "Account"
+   },
+   {
+    "ColTitle": "Debit",
+    "ColType": "Money"
+   },
+   {
+    "ColTitle": "Credit",
+    "ColType": "Money"
+   }
+  ]
+ },
+ "Rows": {
+  "Row": [
+   {
+    "ColData": [
+     {
+      "value": "Current",
+      "id": "81"
+     },
+     {
+      "value": "54591.10"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Debtors",
+      "id": "70"
+     },
+     {
+      "value": "3090.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Debtors - USD",
+      "id": "80"
+     },
+     {
+      "value": "30620.82"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Stock Asset",
+      "id": "65"
+     },
+     {
+      "value": "8411.93"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Accumulated Depreciation",
+      "id": "3"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "399.96"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Furniture and Equipment",
+      "id": "5"
+     },
+     {
+      "value": "2750.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Creditors",
+      "id": "71"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "5580.00"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Creditors - HKD",
+      "id": "74"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "0.00"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Visa Credit Card",
+      "id": "57"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "2077.60"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "VAT Control",
+      "id": "53"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "1533.11"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "VAT Suspense",
+      "id": "54"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "0.00"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Note Payable",
+      "id": "63"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "19348.30"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Opening Balance Equity",
+      "id": "55"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "29498.01"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Owner's Equity:Owner's Equity - Contributions",
+      "id": "61"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "25500.00"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Owner's Equity:Owner's Equity - Draws",
+      "id": "62"
+     },
+     {
+      "value": "1000.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Retained Earnings",
+      "id": "2"
+     },
+     {
+      "value": "7267.50"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Billable Expense Income",
+      "id": "82"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "60.00"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Billable Expenses Income",
+      "id": "68"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "50581.00"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Entryloc Test Income",
+      "id": "1150040001"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "910.50"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Markup",
+      "id": "72"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "10550.05"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Sales",
+      "id": "44"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "17244.91"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Sales of Product Income",
+      "id": "66"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "9747.45"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Services",
+      "id": "1"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "1200.00"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Cost of sales",
+      "id": "67"
+     },
+     {
+      "value": "4875.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Cost of Sales - billable expenses",
+      "id": "69"
+     },
+     {
+      "value": "34577.21"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Business Licenses and Permits",
+      "id": "12"
+     },
+     {
+      "value": "125.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Depreciation Expense",
+      "id": "18"
+     },
+     {
+      "value": "299.97"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Dues and Subscriptions",
+      "id": "19"
+     },
+     {
+      "value": "650.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Entryloc Test Expense",
+      "id": "1150040000"
+     },
+     {
+      "value": "715.75"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Insurance Expense-General Liability Insurance",
+      "id": "22"
+     },
+     {
+      "value": "4250.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Interest expense",
+      "id": "28"
+     },
+     {
+      "value": "1330.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Janitorial Expense",
+      "id": "30"
+     },
+     {
+      "value": "404.83"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Rent Expense",
+      "id": "41"
+     },
+     {
+      "value": "16250.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Utilities:Utilities - Electric & Gas",
+      "id": "58"
+     },
+     {
+      "value": "2305.82"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Utilities:Utilities - Water",
+      "id": "59"
+     },
+     {
+      "value": "736.24"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Exchange Gain or Loss",
+      "id": "52"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "20.28"
+     }
+    ]
+   },
+   {
+    "Summary": {
+     "ColData": [
+      {
+       "value": "TOTAL"
+      },
+      {
+       "value": "174251.17"
+      },
+      {
+       "value": "174251.17"
+      }
+     ]
+    },
+    "type": "Section",
+    "group": "GrandTotal"
+   }
+  ]
+ }
+}

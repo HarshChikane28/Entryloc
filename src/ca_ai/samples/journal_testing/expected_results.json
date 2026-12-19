@@ -1,0 +1,351 @@
+{
+  "files": {
+    "incomplete": {
+      "gl": "northgate_gl_incomplete_SYNTHETIC.csv",
+      "tb": "northgate_tb_SYNTHETIC.csv"
+    },
+    "main": {
+      "gl": "northgate_gl_SYNTHETIC.csv",
+      "tb": "northgate_tb_SYNTHETIC.csv"
+    },
+    "unbalanced": {
+      "gl": "northgate_gl_unbalanced_SYNTHETIC.csv",
+      "tb": "northgate_tb_SYNTHETIC.csv"
+    }
+  },
+  "jurisdiction": "uk",
+  "pack": "northgate",
+  "params": {
+    "large_amount": "50000"
+  },
+  "period": {
+    "end": "2026-03-31",
+    "start": "2025-04-01"
+  },
+  "rules_version": "jt-2",
+  "synthetic": "Northgate Trading Ltd is fictitious",
+  "variants": {
+    "incomplete": {
+      "completeness": {
+        "accounts_differ": 2,
+        "differences": {
+          "2300": "-2405.55",
+          "6000": "2405.55"
+        },
+        "journals_unbalanced": 0,
+        "status": "not_complete"
+      },
+      "counts": {
+        "journals": 660,
+        "outside_period": 0,
+        "rejected": 0
+      },
+      "gated": true,
+      "tests": null
+    },
+    "main": {
+      "completeness": {
+        "accounts_differ": 0,
+        "differences": {},
+        "journals_unbalanced": 0,
+        "status": "complete"
+      },
+      "counts": {
+        "journals": 661,
+        "outside_period": 0,
+        "rejected": 0
+      },
+      "tests": {
+        "JT01": {
+          "exceptions": [],
+          "population": 661,
+          "status": "run"
+        },
+        "JT02": {
+          "exceptions": [
+            "JNL-0013"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT03": {
+          "exceptions": [
+            "JNL-0014"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT04": {
+          "exceptions": [
+            "JNL-0015"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT05": {
+          "exceptions": [
+            "JNL-0016",
+            "JNL-0017"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT06": {
+          "exceptions": [
+            "JNL-0017"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT07": {
+          "exceptions": [
+            "JNL-0018"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT08": {
+          "exceptions": [
+            "PI-0151"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT09": {
+          "exceptions": [
+            "JNL-0019",
+            "JNL-0020"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT10": {
+          "exceptions": [
+            "JNL-0019",
+            "JNL-0021"
+          ],
+          "population": 25,
+          "status": "run"
+        },
+        "JT11": {
+          "exceptions": [
+            "JNL-0020",
+            "JNL-0022"
+          ],
+          "population": 25,
+          "status": "run"
+        },
+        "JT12": {
+          "exceptions": [
+            "JNL-0019",
+            "JNL-0020",
+            "JNL-0023",
+            "JNL-0025"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT13": {
+          "exceptions": [
+            "PI-0152",
+            "PI-0153"
+          ],
+          "groups": 1,
+          "population": 661,
+          "status": "run"
+        },
+        "JT14": {
+          "exceptions": [
+            "JNL-0024"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT15": {
+          "exceptions": [
+            "JNL-0025"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT16": {
+          "exceptions": [],
+          "population": 661,
+          "status": "run",
+          "subjects": [
+            "SI-0183 missing"
+          ]
+        },
+        "JT17": {
+          "exceptions": [
+            "SI-0181"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT18": {
+          "status": "not_applicable"
+        }
+      }
+    },
+    "unbalanced": {
+      "completeness": {
+        "accounts_differ": 1,
+        "differences": {
+          "2300": "-0.06"
+        },
+        "journals_unbalanced": 1,
+        "reasons_contain": [
+          "don't balance",
+          "debits exceed credits by 0.06"
+        ],
+        "status": "not_complete"
+      },
+      "counts": {
+        "journals": 661,
+        "outside_period": 0,
+        "rejected": 0
+      },
+      "override_reason": "validation pack variant: unbalanced",
+      "tests": {
+        "JT01": {
+          "exceptions": [
+            "JNL-0007"
+          ],
+          "facts": {
+            "credits": "2407.71",
+            "debits": "2407.77",
+            "difference": "0.06"
+          },
+          "population": 661,
+          "status": "run"
+        },
+        "JT02": {
+          "exceptions": [
+            "JNL-0013"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT03": {
+          "exceptions": [
+            "JNL-0014"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT04": {
+          "exceptions": [
+            "JNL-0015"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT05": {
+          "exceptions": [
+            "JNL-0016",
+            "JNL-0017"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT06": {
+          "exceptions": [
+            "JNL-0017"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT07": {
+          "exceptions": [
+            "JNL-0018"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT08": {
+          "exceptions": [
+            "PI-0151"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT09": {
+          "exceptions": [
+            "JNL-0019",
+            "JNL-0020"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT10": {
+          "exceptions": [
+            "JNL-0019",
+            "JNL-0021"
+          ],
+          "population": 25,
+          "status": "run"
+        },
+        "JT11": {
+          "exceptions": [
+            "JNL-0020",
+            "JNL-0022"
+          ],
+          "population": 25,
+          "status": "run"
+        },
+        "JT12": {
+          "exceptions": [
+            "JNL-0019",
+            "JNL-0020",
+            "JNL-0023",
+            "JNL-0025"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT13": {
+          "exceptions": [
+            "PI-0152",
+            "PI-0153"
+          ],
+          "groups": 1,
+          "population": 661,
+          "status": "run"
+        },
+        "JT14": {
+          "exceptions": [
+            "JNL-0024"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT15": {
+          "exceptions": [
+            "JNL-0025"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT16": {
+          "exceptions": [],
+          "population": 661,
+          "status": "run",
+          "subjects": [
+            "SI-0183 missing"
+          ]
+        },
+        "JT17": {
+          "exceptions": [
+            "SI-0181"
+          ],
+          "population": 661,
+          "status": "run"
+        },
+        "JT18": {
+          "status": "not_applicable"
+        }
+      }
+    }
+  }
+}

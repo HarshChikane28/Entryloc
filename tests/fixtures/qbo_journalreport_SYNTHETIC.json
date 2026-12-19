@@ -1,0 +1,332 @@
+{
+ "_comment": "SYNTHETIC SAMPLE DATA: hand-made in the shape of QuickBooks Online's answers; not captured from a real company.",
+ "Header": {
+  "ReportName": "JournalReport",
+  "Currency": "GBP",
+  "Option": []
+ },
+ "Columns": {
+  "Column": [
+   {
+    "ColTitle": "Date",
+    "ColType": "Date",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "tx_date"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Transaction Type",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "txn_type"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Num",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "doc_num"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Name",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "name"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Memo/Description",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "memo"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Account",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "account_name"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Debit",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "debt_amt"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Credit",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "credt_amt"
+     }
+    ]
+   }
+  ]
+ },
+ "Rows": {
+  "Row": [
+   {
+    "type": "Section",
+    "Rows": {
+     "Row": [
+      {
+       "type": "Data",
+       "ColData": [
+        {
+         "value": "2025-04-15"
+        },
+        {
+         "value": "Journal Entry",
+         "id": "11"
+        },
+        {
+         "value": "JE-1"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "Rent accrual April"
+        },
+        {
+         "value": "Rent",
+         "id": "7"
+        },
+        {
+         "value": "500.00"
+        },
+        {
+         "value": ""
+        }
+       ]
+      },
+      {
+       "type": "Data",
+       "ColData": [
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "Rent accrual April"
+        },
+        {
+         "value": "Checking",
+         "id": "35"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "500.00"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "type": "Section",
+    "Rows": {
+     "Row": [
+      {
+       "type": "Data",
+       "ColData": [
+        {
+         "value": "2025-05-02"
+        },
+        {
+         "value": "Invoice",
+         "id": "21"
+        },
+        {
+         "value": "1001"
+        },
+        {
+         "value": "Jane Smith"
+        },
+        {
+         "value": "Invoice to Jane Smith"
+        },
+        {
+         "value": "Accounts Receivable (A/R)",
+         "id": "84"
+        },
+        {
+         "value": "1,200.00"
+        },
+        {
+         "value": ""
+        }
+       ]
+      },
+      {
+       "type": "Data",
+       "ColData": [
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "Jane Smith"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "Sales",
+         "id": "80"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "1,200.00"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "type": "Section",
+    "Rows": {
+     "Row": [
+      {
+       "type": "Data",
+       "ColData": [
+        {
+         "value": "2025-05-30"
+        },
+        {
+         "value": "Journal Entry",
+         "id": "12"
+        },
+        {
+         "value": "JE-2"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "Misc adjustment"
+        },
+        {
+         "value": "Rent",
+         "id": "7"
+        },
+        {
+         "value": "75.50"
+        },
+        {
+         "value": ""
+        }
+       ]
+      },
+      {
+       "type": "Data",
+       "ColData": [
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "Misc adjustment"
+        },
+        {
+         "value": "Ask My Accountant",
+         "id": "90"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "75.50"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "type": "Section",
+    "group": "GrandTotal",
+    "Summary": {
+     "ColData": [
+      {
+       "value": "TOTAL"
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": "1,775.50"
+      },
+      {
+       "value": "1,775.50"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

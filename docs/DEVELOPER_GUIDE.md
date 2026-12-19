@@ -104,6 +104,84 @@ A read-only chat over one client's data and over the app's own help.
 
 A client (a `Company` in `store.py`) has `software`: `tally` or `quickbooks` (`SOFTWARE` in `service.py`). For `tally`, the client has a `tally_company` (the real books) and a `shadow_company` (the copy). For `quickbooks`, it has a `quickbooks_realm`. `GET /companies?software=...` filters. Reading ledgers from Tally and posting call `_tally_only`, which answers 409 for a QuickBooks client.
 
+### Audit mode: journal testing (`src\ca_ai\journals\`)
+
+Names: the package is `journals`, its tables start `jt_`, and no module is called `audit*` (that word belongs to the
+hash-chained activity log in `audit.py`).
+
+| Module | Job |
+|---|---|
+| `model.py` | `Dataset`, `Journal`, `Line`, `Account`, `TBRow`; money is `Decimal`, debit-positive; size limits |
+| `sources\ledger_file.py` | Reads a general ledger and trial balance from CSV or Excel: header matching, date orders, rejected rows |
+| `sources\tally_reader.py`, `qbo_reader.py` | Read TallyPrime (Day Book, a month per request) and QuickBooks (JournalReport, TransactionList, TrialBalance) |
+| `sources\guards.py` | `ReadOnlyTally` (Export requests only) and `ReadOnlyQuickBooks` (GET only). Audit code receives these, never the full clients |
+| `completeness.py` | Rebuilds closing balances and compares them with the trial balance; `roll_forward` for the year-start rule |
+| `rules.py` | The catalogue `TESTS` (JT01 to JT18), parameter checking, `run_tests`, `RULES_VERSION` |
+| `presets.py` | Weekend days, bank holidays and time zones for the UK, India and other |
+| `fingerprint.py` | SHA-256 of the input and of the results (explanations are not in it) |
+| `explain.py` | Model explanations: one call per flagged journal, checked by code, one retry, then withheld |
+| `workpaper.py` | The Excel working paper (openpyxl write-only; every text cell is written as text) |
+| `runs.py`, `repo.py` | `JournalTesting` (on `Service.journal_testing`) and the database access for the `jt_*` tables |
+| `validation.py` | Compares a run of the synthetic pack with `samples\journal_testing\expected_results.json` |
+
+The routes are in `api_journals.py` (`create_router`); `Signed` lives in `api_common.py`. Access keys get 403 on
+`/journal-testing` and `/reconciliations`, even to read.
+
+**Add a test.** Add a `TestDef` to `TESTS` in `rules.py` (id, name, definition, the data it `needs`, its parameters)
+and a function registered in the runner that returns the exceptions with their `facts`. A test whose data is missing
+must return `not_applicable` with a reason, never an empty pass. **Bump `RULES_VERSION`** (for example `jt-2`),
+because a run records the version it used and the working paper prints it. If the synthetic pack should show the new
+test, plant its exceptions in `scripts\make_validation_pack.py` (an independent list, not the rules), regenerate with
+`python scripts\make_validation_pack.py`, and update the pack tests. Add cases to `tests\test_jt_rules.py`.
+
+**Read-only guarantees.** Tests cover that `ReadOnlyTally` refuses `Import Data`, `IMPORTDATA`, `ACTION=` and
+`<TALLYMESSAGE`, that `ReadOnlyQuickBooks` refuses anything but GET, and that every request a reader sends is an
+Export or a GET. Keep it that way: never give a reader the full client.
+
+**Probes.** `scripts\probe_tally_audit.py` and `scripts\probe_qbo_audit.py` capture the real shapes of Tally's and
+QuickBooks' answers (marked PROBE in the spec). Run them by hand on a test company only. Direct reading is switched on
+with `CA_AI_AUDIT_LIVE=tally,quickbooks` once a probe has passed. QuickBooks is on by default (its probe passed on Intuit's
+sandbox, and audit mode's whole flow ties on the recorded answers in `tests/fixtures/qbo_*_SANDBOX.json`); set
+`CA_AI_AUDIT_LIVE=` (empty) to turn it off. Tally is off.
+
+**Reconciliation (`src/ca_ai/recon/`, tables `recon_*`, version `rc-1`).** A report-only feature; it shares audit mode's guards
+and nothing in it writes to a ledger. Code, not the model, does all matching.
+
+| Module | Job |
+|---|---|
+| `gst_match.py` | `GstDoc`, `norm_strict`/`norm_loose`, the four passes (exact key; loose number; GSTIN mismatch; same amounts), the eight buckets, flags, ITC at risk, `summarise_rows`. Both sides are sorted before every pass, so input order never matters. |
+| `gstr2b.py` | Portal JSON (`docdata.b2b` and `cdnr`, optional `data` wrapper, floats parsed as `Decimal`); Excel is a beta that finds the header row. Other sections are counted, not reconciled. Note type is read from `ntty`, else `typ` (C or D only). Odd content (negative amounts, no ctin, bad dates, an empty file) is reported in `problems`. |
+| `purchase_register.py` | CSV/Excel register with a role-synonym table; unreadable rows are listed and left out. |
+| `tally_purchases.py` | Purchase and Debit Note vouchers from the Day Book. Built, **off** like the Tally audit source. The probe field names (`PARTYGSTIN`, `GSTDUTYHEAD`, `REFERENCE`, `REFERENCEDATE`) are not yet checked against a real company. |
+| `uk_vat.py` | Boxes (typed, CSV, MTD JSON), arithmetic checks, journal classification, comparison for boxes 1, 3, 4, 5, 6, 7. |
+| `runs.py` | `Reconciliation` (`Service.reconciliation`): start, background match, decisions, VAT accounts, explain, report. |
+| `explain.py` | One model call per difference; the text is checked by code (legal-consequence words are added to audit mode's verdict list); the supplier note is built by code, with `[AI paragraph pending]` when the model is down. |
+| `report.py`, `validation.py` | The Excel report (every cell is text; `safe_text`), and the check against `samples/reconciliation/expected_results.json`. |
+
+Samples are made by `scripts/make_recon_samples.py` from its own case list (not by running the matcher); a test
+regenerates them and compares. A probable match is never counted as matched until a person confirms it; rejecting one adds
+the books side to ITC at risk. The Tally source stays off until a probe passes on a test company.
+
+**Tally live reading: not yet (decision D8, release 0.3.0).** The probes of 2026-12-18 showed that TallyPrime answers a
+Trial Balance export only group-wise: nested groups (sub-groups double-count inside their parents), group rows with
+separate Dr and Cr totals, and, even with opening-balance flags, no ledger rows. The test company also has opening balances
+that don't balance (Tally's "Difference in opening balances"). The reader therefore refuses such an answer with "upload a
+trial balance file instead" rather than mis-tie; both real answers are kept as refused fixtures
+(`tests/fixtures/tally_trialbalance_groupwise*_SYNTHETIC.xml`). Next approach to try later: tie at primary-group level
+(each primary group's Day Book movement against its closing figure) and report "Difference in opening balances" as a
+finding instead of a refusal. Uploaded general ledger and trial balance files work for Tally clients meanwhile.
+
+**Tally must never be sent a period-bounded Ledger collection that fetches `CLOSINGBALANCE`.** On 2026-12-18 that request
+made TallyPrime stop answering for over ten minutes. The Tally reader asks only for: the company list, ledger names and
+groups (no period, no balances), the Day Book one month at a time, and one Trial Balance report for the period (the
+source of opening and closing balances, independent of the Day Book). The probe sends one small request at a time with a
+short timeout and stops at the first one that doesn't answer. The fake Tally in `tests/conftest.py` fails any test that
+sends the dangerous request. Live Tally reading stays off until the new probe passes on a test company.
+
+**Tests.** `tests\test_jt_*.py`. `conftest.py` has an autouse guard: no test may open a connection to anything but this
+PC, and `fake_tally.audit_books` answers the Day Book and ledger-balance reads. Fixtures in `tests\fixtures\` are
+synthetic and labelled so.
+
 ## 3. Repo layout
 
 | Path | What is in it |

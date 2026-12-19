@@ -9,9 +9,12 @@ from pathlib import Path
 from fastapi import BackgroundTasks, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from . import __version__
+from .api_common import Signed
+from .api_journals import create_router as journal_router
+from .api_recon import create_router as recon_router
 from .auth import CURRENT_USER, KEY_PREFIX, AuthError, _token_hash
 from .config import Settings
 from .ledgers import Ledger, LedgerFileError, read_ledgers
@@ -23,20 +26,9 @@ LOCAL_ORIGINS = r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|h
 
 
 # Open without signing in: the sign-in screens need these. Everything else needs a signed-in user.
+# Audit mode and reconciliation are for the signed-in app only: access keys (the Claude plugin) can't reach them, even to read.
+AGENT_ONLY_PREFIXES = ("/journal-testing", "/reconciliations")
 PUBLIC_PATHS = {"/health", "/auth/status", "/auth/setup", "/auth/login", "/docs", "/openapi.json", "/docs/oauth2-redirect"}
-
-
-class Signed(BaseModel):
-    """A request a person signs (reviews, approvals, settings). The name recorded is always the signed-in user's,
-    whatever the request says, so nobody can act under someone else's name."""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _signed_in_user(cls, data):
-        user = CURRENT_USER.get()
-        if user is not None and isinstance(data, dict):
-            data = {**data, "reviewer": user.display_name}
-        return data
 
 
 class SetupIn(BaseModel):
@@ -208,6 +200,9 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
         via_key = bool(token) and token.startswith(KEY_PREFIX)
         user = svc.users.user_for_key(token) if via_key else svc.users.user_for(token)
         request.state.via_key = via_key and user is not None
+        if user is not None and via_key and request.url.path.startswith(AGENT_ONLY_PREFIXES):
+            return JSONResponse(status_code=403, content={
+                "detail": "Audit mode and reconciliation are available in the Entryloc app only.", "problems": []})
         if user is not None and via_key and request.method != "GET":
             return JSONResponse(status_code=403, content={
                 "detail": "Access keys can only read. Sign in to the app to make changes.", "problems": []})
@@ -561,10 +556,19 @@ def create_app(service: Service | None = None, jobs=None) -> FastAPI:
     def chat(company_id: int, body: ChatIn):
         return svc.chat(company_id, body.question, [t.model_dump() for t in body.history])
 
+    app.include_router(journal_router(svc))
+    app.include_router(recon_router(svc))
+
     # ---- audit log
     @app.get("/audit")
-    def audit(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
-        return svc.audit.entries(limit, offset)
+    def audit(request: Request, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
+        entries = svc.audit.entries(limit, offset)
+        if getattr(request.state, "via_key", False):
+            # Access keys never read ledger-derived content: audit-mode and reconciliation entries keep their action and
+            # run id, but not their details (client names, amounts, AI explanation text).
+            entries = [{**e, "details": {"run_id": (e.get("details") or {}).get("run_id"), "hidden": True}}
+                       if str(e.get("action", "")).startswith(("jt_", "recon_")) else e for e in entries]
+        return entries
 
     @app.get("/audit/verify")
     def audit_verify():

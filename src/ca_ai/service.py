@@ -18,6 +18,8 @@ from .auth import Users
 from .chat import ChatData, run_chat, warm_up
 from .checks import Check, run_checks
 from .config import EgressBlocked, Settings
+from .journals.runs import JournalTesting
+from .recon.runs import Reconciliation
 from .ledgers import Ledger, clean_ledgers
 from .llm import LLM, PROVIDERS, LLMError, make_llm
 from .mapping import LedgerMapper
@@ -90,6 +92,8 @@ class Service:
         import threading
         self._qb_lock = threading.Lock()
         self.model_choice = self._saved_model_choice() or self._env_model_choice()
+        self.journal_testing = JournalTesting(self)
+        self.reconciliation = Reconciliation(self)
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "Service":
@@ -97,6 +101,8 @@ class Service:
         svc = cls(settings, Store(settings.db_path), AuditLog(settings.audit_path), None,
                   TallyClient(settings.tally_url), load_examples(TOOL_EXAMPLES))
         svc.llm = svc.make_llm()
+        svc.journal_testing.mark_stale()
+        svc.reconciliation.mark_stale()
         return svc
 
     # ---- which model the engine uses (bring your own model)

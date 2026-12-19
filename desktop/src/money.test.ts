@@ -25,3 +25,30 @@ describe("formatINR", () => {
     expect(isZero("12.00")).toBe(false);
   });
 });
+
+import { formatMoney } from "./money";
+
+describe("formatMoney", () => {
+  it("groups in thousands for pounds and keeps pence exact", () => {
+    expect(formatMoney("1234.5", "GBP")).toBe("£1,234.50");
+    expect(formatMoney("5665909.25", "GBP")).toBe("£5,665,909.25");
+    expect(formatMoney("90071992547409.99", "GBP")).toBe("£90,071,992,547,409.99");
+  });
+  it("handles signs, zero, bad input and other currencies", () => {
+    expect(formatMoney("-2405.55", "GBP")).toBe("−£2,405.55");
+    expect(formatMoney("-0.00", "GBP")).toBe("£0.00");
+    expect(formatMoney("x", "GBP")).toBe("");
+    expect(formatMoney(null)).toBe("");
+    expect(formatMoney("1000", "USD")).toBe("$1,000.00");
+    expect(formatMoney("1000", "CHF")).toBe("CHF 1,000.00");
+    expect(formatMoney("1234567", "INR")).toBe("₹12,34,567.00");
+    expect(formatMoney("1234.5", "GBP", false)).toBe("1,234.50");
+  });
+});
+
+describe("formatMoney with no currency", () => {
+  it("shows plain numbers, with no symbol or stray space", () => {
+    expect(formatMoney("1234.5", "")).toBe("1,234.50");
+    expect(formatMoney("-0.5", "")).toBe("−0.50");
+  });
+});

@@ -121,6 +121,59 @@ CREATE TABLE IF NOT EXISTS examples (
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
+
+-- Audit mode (journal testing). A run's journals, lines and trial balance are written once, at load, and never changed.
+CREATE TABLE IF NOT EXISTS jt_runs (
+  id INTEGER PRIMARY KEY, company_id INTEGER REFERENCES companies(id), client_label TEXT NOT NULL,
+  source TEXT NOT NULL, source_label TEXT NOT NULL, tb_source TEXT NOT NULL DEFAULT '',
+  period_start TEXT NOT NULL, period_end TEXT NOT NULL, jurisdiction TEXT NOT NULL,
+  params TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
+  progress TEXT NOT NULL DEFAULT '{}', capabilities TEXT NOT NULL DEFAULT '{}',
+  load_problems TEXT NOT NULL DEFAULT '[]', rejected_rows TEXT NOT NULL DEFAULT '[]', counts TEXT NOT NULL DEFAULT '{}',
+  completeness TEXT NOT NULL DEFAULT '{}', completeness_status TEXT NOT NULL DEFAULT 'not_checked',
+  override_reason TEXT, override_by TEXT, override_at TEXT,
+  input_fingerprint TEXT, results_fingerprint TEXT, rules_version TEXT NOT NULL, engine_version TEXT NOT NULL,
+  explain_status TEXT NOT NULL DEFAULT 'idle', explain_progress TEXT NOT NULL DEFAULT '{}',
+  is_sample INTEGER NOT NULL DEFAULT 0, sample_variant TEXT, files TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, tested_at TEXT, tested_by TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS jt_accounts (run_id INTEGER NOT NULL REFERENCES jt_runs(id), akey TEXT NOT NULL, name TEXT NOT NULL,
+  code TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', cls TEXT NOT NULL, cls_source TEXT NOT NULL, PRIMARY KEY (run_id, akey));
+CREATE TABLE IF NOT EXISTS jt_journals (run_id INTEGER NOT NULL, jkey TEXT NOT NULL, number TEXT, jtype TEXT, base_type TEXT,
+  manual INTEGER, posting_date TEXT NOT NULL, entry_date TEXT, document_date TEXT, document_ref TEXT, entered_by TEXT,
+  modified_by TEXT, modified_at TEXT, narration TEXT, flags TEXT NOT NULL DEFAULT '[]', value TEXT NOT NULL,
+  balanced INTEGER NOT NULL, source_ref TEXT, PRIMARY KEY (run_id, jkey));
+CREATE INDEX IF NOT EXISTS jt_journals_date ON jt_journals(run_id, posting_date);
+CREATE TABLE IF NOT EXISTS jt_lines (run_id INTEGER NOT NULL, jkey TEXT NOT NULL, line_no INTEGER NOT NULL, account TEXT NOT NULL,
+  debit TEXT NOT NULL, credit TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', PRIMARY KEY (run_id, jkey, line_no));
+CREATE TABLE IF NOT EXISTS jt_tb (run_id INTEGER NOT NULL, akey TEXT NOT NULL, opening TEXT, closing TEXT, movement_dr TEXT NOT NULL,
+  movement_cr TEXT NOT NULL, rebuilt TEXT NOT NULL, diff TEXT NOT NULL, ties INTEGER NOT NULL, in_tb INTEGER NOT NULL,
+  PRIMARY KEY (run_id, akey));
+CREATE TABLE IF NOT EXISTS jt_results (run_id INTEGER NOT NULL, test_id TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  basis TEXT NOT NULL DEFAULT '', population_count INTEGER NOT NULL, population_value TEXT NOT NULL, exception_count INTEGER NOT NULL,
+  exception_value TEXT NOT NULL, params TEXT NOT NULL, PRIMARY KEY (run_id, test_id));
+CREATE TABLE IF NOT EXISTS jt_exceptions (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, test_id TEXT NOT NULL, jkey TEXT,
+  subject TEXT NOT NULL, facts TEXT NOT NULL, value TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS jt_exceptions_run ON jt_exceptions(run_id, test_id);
+CREATE TABLE IF NOT EXISTS jt_explanations (run_id INTEGER NOT NULL, jkey TEXT NOT NULL, tests_signature TEXT NOT NULL,
+  status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '',
+  model TEXT, prompt_sha256 TEXT, created_at TEXT NOT NULL, PRIMARY KEY (run_id, jkey));
+
+-- GST/VAT reconciliation. A run's items are written when it is matched; only decisions and AI text change after.
+CREATE TABLE IF NOT EXISTS recon_runs (
+  id INTEGER PRIMARY KEY, company_id INTEGER REFERENCES companies(id), client_label TEXT NOT NULL,
+  kind TEXT NOT NULL, period_label TEXT NOT NULL, period_start TEXT, period_end TEXT, params TEXT NOT NULL DEFAULT '{}',
+  sources TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL,
+  progress TEXT NOT NULL DEFAULT '{}', summary TEXT NOT NULL DEFAULT '{}', problems TEXT NOT NULL DEFAULT '[]',
+  input_fingerprint TEXT, results_fingerprint TEXT, engine_version TEXT NOT NULL, recon_version TEXT NOT NULL,
+  explain_status TEXT NOT NULL DEFAULT 'idle', explain_progress TEXT NOT NULL DEFAULT '{}',
+  is_sample INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at TEXT NOT NULL, error TEXT);
+CREATE TABLE IF NOT EXISTS recon_items (
+  run_id INTEGER NOT NULL REFERENCES recon_runs(id), item_no INTEGER NOT NULL, bucket TEXT NOT NULL,
+  books TEXT, other TEXT, diffs TEXT NOT NULL DEFAULT '{}', flags TEXT NOT NULL DEFAULT '[]',
+  itc_at_risk TEXT NOT NULL DEFAULT '0.00', reason TEXT NOT NULL DEFAULT '',
+  decision TEXT, decided_by TEXT, decided_at TEXT, decision_note TEXT NOT NULL DEFAULT '',
+  explanation TEXT NOT NULL DEFAULT '', note_paragraph TEXT NOT NULL DEFAULT '', ai_status TEXT NOT NULL DEFAULT 'pending',
+  ai_problem TEXT NOT NULL DEFAULT '', PRIMARY KEY (run_id, item_no));
 """
 
 BATCH_COLUMNS = {"status", "approved_by", "approved_at", "shadow_result", "live_result"}

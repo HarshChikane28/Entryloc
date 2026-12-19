@@ -1,0 +1,50 @@
+[
+ {
+  "Id": "35",
+  "Name": "Checking",
+  "FullyQualifiedName": "Checking",
+  "AccountType": "Bank",
+  "AccountSubType": "Checking",
+  "Active": true
+ },
+ {
+  "Id": "84",
+  "Name": "Accounts Receivable (A/R)",
+  "FullyQualifiedName": "Accounts Receivable (A/R)",
+  "AccountType": "Accounts Receivable",
+  "AccountSubType": "AccountsReceivable",
+  "Active": true
+ },
+ {
+  "Id": "7",
+  "Name": "Rent",
+  "FullyQualifiedName": "Rent",
+  "AccountType": "Expense",
+  "AccountSubType": "RentOrLeaseOfBuildings",
+  "Active": true
+ },
+ {
+  "Id": "80",
+  "Name": "Sales",
+  "FullyQualifiedName": "Sales",
+  "AccountType": "Income",
+  "AccountSubType": "SalesOfProductIncome",
+  "Active": true
+ },
+ {
+  "Id": "90",
+  "Name": "Ask My Accountant",
+  "FullyQualifiedName": "Ask My Accountant",
+  "AccountType": "Other Current Liability",
+  "AccountSubType": "OtherCurrentLiabilities",
+  "Active": true
+ },
+ {
+  "Id": "33",
+  "Name": "Retained Earnings",
+  "FullyQualifiedName": "Retained Earnings",
+  "AccountType": "Equity",
+  "AccountSubType": "RetainedEarnings",
+  "Active": true
+ }
+]

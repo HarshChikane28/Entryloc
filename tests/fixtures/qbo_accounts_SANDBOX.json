@@ -1,0 +1,290 @@
+[
+ {
+  "Id": "1",
+  "Name": "Services",
+  "FullyQualifiedName": "Services",
+  "AccountType": "Income",
+  "AccountSubType": "ServiceFeeIncome",
+  "Active": true
+ },
+ {
+  "Id": "2",
+  "Name": "Retained Earnings",
+  "FullyQualifiedName": "Retained Earnings",
+  "AccountType": "Equity",
+  "AccountSubType": "RetainedEarnings",
+  "Active": true
+ },
+ {
+  "Id": "3",
+  "Name": "Accumulated Depreciation",
+  "FullyQualifiedName": "Accumulated Depreciation",
+  "AccountType": "Fixed Asset",
+  "AccountSubType": "AccumulatedDepreciation",
+  "Active": true
+ },
+ {
+  "Id": "5",
+  "Name": "Furniture and Equipment",
+  "FullyQualifiedName": "Furniture and Equipment",
+  "AccountType": "Fixed Asset",
+  "AccountSubType": "FurnitureAndFixtures",
+  "Active": true
+ },
+ {
+  "Id": "12",
+  "Name": "Business Licenses and Permits",
+  "FullyQualifiedName": "Business Licenses and Permits",
+  "AccountType": "Expense",
+  "AccountSubType": "OtherMiscellaneousServiceCost",
+  "Active": true
+ },
+ {
+  "Id": "18",
+  "Name": "Depreciation Expense",
+  "FullyQualifiedName": "Depreciation Expense",
+  "AccountType": "Expense",
+  "AccountSubType": "Depreciation",
+  "Active": true
+ },
+ {
+  "Id": "19",
+  "Name": "Dues and Subscriptions",
+  "FullyQualifiedName": "Dues and Subscriptions",
+  "AccountType": "Expense",
+  "AccountSubType": "DuesSubscriptions",
+  "Active": true
+ },
+ {
+  "Id": "22",
+  "Name": "Insurance Expense-General Liability Insurance",
+  "FullyQualifiedName": "Insurance Expense-General Liability Insurance",
+  "AccountType": "Expense",
+  "AccountSubType": "Insurance",
+  "Active": true
+ },
+ {
+  "Id": "28",
+  "Name": "Interest expense",
+  "FullyQualifiedName": "Interest expense",
+  "AccountType": "Expense",
+  "AccountSubType": "InterestPaid",
+  "Active": true
+ },
+ {
+  "Id": "30",
+  "Name": "Janitorial Expense",
+  "FullyQualifiedName": "Janitorial Expense",
+  "AccountType": "Expense",
+  "AccountSubType": "Utilities",
+  "Active": true
+ },
+ {
+  "Id": "41",
+  "Name": "Rent Expense",
+  "FullyQualifiedName": "Rent Expense",
+  "AccountType": "Expense",
+  "AccountSubType": "RentOrLeaseOfBuildings",
+  "Active": true
+ },
+ {
+  "Id": "44",
+  "Name": "Sales",
+  "FullyQualifiedName": "Sales",
+  "AccountType": "Income",
+  "AccountSubType": "SalesOfProductIncome",
+  "Active": true
+ },
+ {
+  "Id": "52",
+  "Name": "Exchange Gain or Loss",
+  "FullyQualifiedName": "Exchange Gain or Loss",
+  "AccountType": "Other Income",
+  "AccountSubType": "OtherMiscellaneousIncome",
+  "Active": true
+ },
+ {
+  "Id": "53",
+  "Name": "VAT Control",
+  "FullyQualifiedName": "VAT Control",
+  "AccountType": "Other Current Liability",
+  "AccountSubType": "GlobalTaxPayable",
+  "Active": true
+ },
+ {
+  "Id": "54",
+  "Name": "VAT Suspense",
+  "FullyQualifiedName": "VAT Suspense",
+  "AccountType": "Other Current Liability",
+  "AccountSubType": "GlobalTaxSuspense",
+  "Active": true
+ },
+ {
+  "Id": "55",
+  "Name": "Opening Balance Equity",
+  "FullyQualifiedName": "Opening Balance Equity",
+  "AccountType": "Equity",
+  "AccountSubType": "OpeningBalanceEquity",
+  "Active": true
+ },
+ {
+  "Id": "57",
+  "Name": "Visa Credit Card",
+  "FullyQualifiedName": "Visa Credit Card",
+  "AccountType": "Credit Card",
+  "AccountSubType": "CreditCard",
+  "Active": true
+ },
+ {
+  "Id": "58",
+  "Name": "Utilities - Electric & Gas",
+  "FullyQualifiedName": "Utilities:Utilities - Electric & Gas",
+  "AccountType": "Expense",
+  "AccountSubType": "Utilities",
+  "Active": true
+ },
+ {
+  "Id": "59",
+  "Name": "Utilities - Water",
+  "FullyQualifiedName": "Utilities:Utilities - Water",
+  "AccountType": "Expense",
+  "AccountSubType": "Utilities",
+  "Active": true
+ },
+ {
+  "Id": "61",
+  "Name": "Owner's Equity - Contributions",
+  "FullyQualifiedName": "Owner's Equity:Owner's Equity - Contributions",
+  "AccountType": "Equity",
+  "AccountSubType": "OwnersEquity",
+  "Active": true
+ },
+ {
+  "Id": "62",
+  "Name": "Owner's Equity - Draws",
+  "FullyQualifiedName": "Owner's Equity:Owner's Equity - Draws",
+  "AccountType": "Equity",
+  "AccountSubType": "PartnersEquity",
+  "Active": true
+ },
+ {
+  "Id": "63",
+  "Name": "Note Payable",
+  "FullyQualifiedName": "Note Payable",
+  "AccountType": "Long Term Liability",
+  "AccountSubType": "NotesPayable",
+  "Active": true
+ },
+ {
+  "Id": "65",
+  "Name": "Stock Asset",
+  "FullyQualifiedName": "Stock Asset",
+  "AccountType": "Other Current Asset",
+  "AccountSubType": "Inventory",
+  "Active": true
+ },
+ {
+  "Id": "66",
+  "Name": "Sales of Product Income",
+  "FullyQualifiedName": "Sales of Product Income",
+  "AccountType": "Income",
+  "AccountSubType": "SalesOfProductIncome",
+  "Active": true
+ },
+ {
+  "Id": "67",
+  "Name": "Cost of sales",
+  "FullyQualifiedName": "Cost of sales",
+  "AccountType": "Cost of Goods Sold",
+  "AccountSubType": "SuppliesMaterialsCogs",
+  "Active": true
+ },
+ {
+  "Id": "68",
+  "Name": "Billable Expenses Income",
+  "FullyQualifiedName": "Billable Expenses Income",
+  "AccountType": "Income",
+  "AccountSubType": "OtherPrimaryIncome",
+  "Active": true
+ },
+ {
+  "Id": "69",
+  "Name": "Cost of Sales - billable expenses",
+  "FullyQualifiedName": "Cost of Sales - billable expenses",
+  "AccountType": "Cost of Goods Sold",
+  "AccountSubType": "OtherCostsOfServiceCos",
+  "Active": true
+ },
+ {
+  "Id": "70",
+  "Name": "Debtors",
+  "FullyQualifiedName": "Debtors",
+  "AccountType": "Accounts Receivable",
+  "AccountSubType": "AccountsReceivable",
+  "Active": true
+ },
+ {
+  "Id": "71",
+  "Name": "Creditors",
+  "FullyQualifiedName": "Creditors",
+  "AccountType": "Accounts Payable",
+  "AccountSubType": "AccountsPayable",
+  "Active": true
+ },
+ {
+  "Id": "72",
+  "Name": "Markup",
+  "FullyQualifiedName": "Markup",
+  "AccountType": "Income",
+  "AccountSubType": "OtherPrimaryIncome",
+  "Active": true
+ },
+ {
+  "Id": "74",
+  "Name": "Creditors - HKD",
+  "FullyQualifiedName": "Creditors - HKD",
+  "AccountType": "Accounts Payable",
+  "AccountSubType": "AccountsPayable",
+  "Active": true
+ },
+ {
+  "Id": "80",
+  "Name": "Debtors - USD",
+  "FullyQualifiedName": "Debtors - USD",
+  "AccountType": "Accounts Receivable",
+  "AccountSubType": "AccountsReceivable",
+  "Active": true
+ },
+ {
+  "Id": "81",
+  "Name": "Current",
+  "FullyQualifiedName": "Current",
+  "AccountType": "Bank",
+  "AccountSubType": "Checking",
+  "Active": true
+ },
+ {
+  "Id": "82",
+  "Name": "Billable Expense Income",
+  "FullyQualifiedName": "Billable Expense Income",
+  "AccountType": "Income",
+  "AccountSubType": "OtherPrimaryIncome",
+  "Active": true
+ },
+ {
+  "Id": "1150040000",
+  "Name": "Entryloc Test Expense",
+  "FullyQualifiedName": "Entryloc Test Expense",
+  "AccountType": "Expense",
+  "AccountSubType": "OtherMiscellaneousServiceCost",
+  "Active": true
+ },
+ {
+  "Id": "1150040001",
+  "Name": "Entryloc Test Income",
+  "FullyQualifiedName": "Entryloc Test Income",
+  "AccountType": "Income",
+  "AccountSubType": "OtherPrimaryIncome",
+  "Active": true
+ }
+]

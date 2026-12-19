@@ -1,0 +1,98 @@
+{
+ "CompanyName": "Sandbox Company GB 5ecb",
+ "LegalName": "Sandbox Company GB 5ecb",
+ "CompanyAddr": {
+  "Id": "1",
+  "Line1": "2500 Garcia Ave",
+  "City": "SomeCity",
+  "Country": "GBR",
+  "CountrySubDivisionCode": "LO",
+  "PostalCode": "CR2 6XH"
+ },
+ "CustomerCommunicationAddr": {
+  "Id": "1",
+  "Line1": "2500 Garcia Ave",
+  "City": "SomeCity",
+  "Country": "GBR",
+  "CountrySubDivisionCode": "LO",
+  "PostalCode": "CR2 6XH"
+ },
+ "LegalAddr": {
+  "Id": "1",
+  "Line1": "2500 Garcia Ave",
+  "City": "SomeCity",
+  "Country": "GBR",
+  "CountrySubDivisionCode": "LO",
+  "PostalCode": "CR2 6XH"
+ },
+ "CustomerCommunicationEmailAddr": {
+  "Address": "donotreply@intuit.com"
+ },
+ "PrimaryPhone": {
+  "FreeFormNumber": "6509444444"
+ },
+ "CompanyStartDate": "2026-12-14",
+ "EmployerId": "987-65-4321",
+ "FiscalYearStartMonth": "January",
+ "Country": "GB",
+ "Email": {
+  "Address": "donotreply@intuit.com"
+ },
+ "WebAddr": {},
+ "SupportedLanguages": "en",
+ "DefaultTimeZone": "Europe/London",
+ "NameValue": [
+  {
+   "Name": "NonTracking",
+   "Value": "false"
+  },
+  {
+   "Name": "IsQbdtMigrated",
+   "Value": "false"
+  },
+  {
+   "Name": "IndustryType",
+   "Value": "Party planning services"
+  },
+  {
+   "Name": "CompanyType",
+   "Value": "Sole Proprietor"
+  },
+  {
+   "Name": "IndustryCode",
+   "Value": "812990"
+  },
+  {
+   "Name": "SubscriptionStatus",
+   "Value": "SUBSCRIBED"
+  },
+  {
+   "Name": "OfferingSku",
+   "Value": "QuickBooks Online Plus"
+  },
+  {
+   "Name": "PayrollFeature",
+   "Value": "false"
+  },
+  {
+   "Name": "AccountantFeature",
+   "Value": "false"
+  },
+  {
+   "Name": "ItemCategoriesFeature",
+   "Value": "true"
+  },
+  {
+   "Name": "AssignedTime",
+   "Value": "2026-12-14T02:00:11-08:00"
+  }
+ ],
+ "domain": "QBO",
+ "sparse": false,
+ "Id": "1",
+ "SyncToken": "20",
+ "MetaData": {
+  "CreateTime": "2026-12-13T18:00:11-08:00",
+  "LastUpdatedTime": "2026-12-14T02:18:55-08:00"
+ }
+}

@@ -4,4 +4,4 @@ The model decides, code acts, the sandbox checks, the CA approves. Everything ru
 the backend talks only to localhost (Ollama for the model, TallyPrime's XML server for the books).
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

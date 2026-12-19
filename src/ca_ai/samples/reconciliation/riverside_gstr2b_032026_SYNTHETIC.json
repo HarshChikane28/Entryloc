@@ -1,0 +1,289 @@
+{
+ "_synthetic": "Riverside Components Pvt Ltd is fictitious",
+ "data": {
+  "gstin": "27AAACR5055K1Z7",
+  "rtnprd": "032026",
+  "version": "1.0",
+  "gendt": "13-04-2026",
+  "docdata": {
+   "b2b": [
+    {
+     "ctin": "27AABCE1111F1ZD",
+     "trdnm": "Eastgate Supplies",
+     "supprd": "022026",
+     "inv": [
+      {
+       "inum": "ES/2025-26/0412",
+       "typ": "R",
+       "dt": "03-03-2026",
+       "val": 59000.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 50000.0,
+         "igst": 0.0,
+         "cgst": 4500.0,
+         "sgst": 4500.0,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "ES/2025-26/0430",
+       "typ": "R",
+       "dt": "27-03-2026",
+       "val": 1180.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 1000.0,
+         "igst": 0.0,
+         "cgst": 90.0,
+         "sgst": 90.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "29AAACH2222G1ZZ",
+     "trdnm": "Hillview Metals",
+     "supprd": "022026",
+     "inv": [
+      {
+       "inum": "HM1187",
+       "typ": "R",
+       "dt": "07-03-2026",
+       "val": 26432.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 22400.0,
+         "igst": 4032.0,
+         "cgst": 0.0,
+         "sgst": 0.0,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "HM-1190",
+       "typ": "R",
+       "dt": "20-03-2026",
+       "val": 7080.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 6000.0,
+         "igst": 1080.0,
+         "cgst": 0.0,
+         "sgst": 0.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "24AABCL3333H1ZW",
+     "trdnm": "Lakeside Plastics",
+     "supprd": "022026",
+     "inv": [
+      {
+       "inum": "LP/778",
+       "typ": "R",
+       "dt": "10-03-2026",
+       "val": 16800.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 15000.0,
+         "igst": 1800.0,
+         "cgst": 0.0,
+         "sgst": 0.0,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "LP/781",
+       "typ": "R",
+       "dt": "26-03-2026",
+       "val": 5900.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "N",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 5000.0,
+         "igst": 900.0,
+         "cgst": 0.0,
+         "sgst": 0.0,
+         "cess": 0
+        }
+       ],
+       "rsn": "P"
+      }
+     ]
+    },
+    {
+     "ctin": "33AABCO5555K1ZB",
+     "trdnm": "Oakridge Tools",
+     "supprd": "022026",
+     "inv": [
+      {
+       "inum": "OT/3390",
+       "typ": "R",
+       "dt": "21-03-2026",
+       "val": 14750.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 12500.0,
+         "igst": 2250.0,
+         "cgst": 0.0,
+         "sgst": 0.0,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "OT/3391",
+       "typ": "R",
+       "dt": "27-03-2026",
+       "val": 11800.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 10000.0,
+         "igst": 1800.0,
+         "cgst": 0.0,
+         "sgst": 0.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "27AAFCN4444J1Z9",
+     "trdnm": "Northfield Logistics",
+     "supprd": "022026",
+     "inv": [
+      {
+       "inum": "NL-98",
+       "typ": "R",
+       "dt": "12-03-2026",
+       "val": 4720.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 4000.0,
+         "igst": 0.0,
+         "cgst": 360.0,
+         "sgst": 360.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "29AACCP6666L1ZQ",
+     "trdnm": "Pinecrest Traders",
+     "supprd": "022026",
+     "inv": [
+      {
+       "inum": "PT-2044",
+       "typ": "R",
+       "dt": "14-03-2026",
+       "val": 35400.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 30000.0,
+         "igst": 5400.0,
+         "cgst": 0.0,
+         "sgst": 0.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "cdnr": [
+    {
+     "ctin": "27AABCE1111F1ZD",
+     "trdnm": "Eastgate Supplies",
+     "supprd": "022026",
+     "nt": [
+      {
+       "ntnum": "ES-CN-07",
+       "typ": "C",
+       "dt": "25-03-2026",
+       "val": 2360.0,
+       "pos": "27",
+       "rev": "N",
+       "itcavl": "Y",
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 2000.0,
+         "igst": 0.0,
+         "cgst": 180.0,
+         "sgst": 180.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "isd": [],
+   "impg": [],
+   "b2ba": [],
+   "cdnra": []
+  }
+ }
+}

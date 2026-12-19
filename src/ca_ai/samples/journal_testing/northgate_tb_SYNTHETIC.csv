@@ -1,0 +1,20 @@
+# SYNTHETIC SAMPLE DATA: Northgate Trading Ltd and every name in this file are fictitious. Made by scripts/make_validation_pack.py.
+account_code,account_name,account_class,opening_balance,closing_balance
+1000,Bank Current Account,cash,18240.55,-5178.51
+1010,Petty Cash,cash,150.00,400.75
+1100,Trade Debtors,receivable,32415.20,284167.13
+1200,Stock,asset,12000.00,12000.00
+2100,Trade Creditors,payable,-21310.75,185282.80
+2200,VAT Control,tax,-4120.40,-102460.90
+2300,PAYE and NI,liability,-2980.10,-15654.74
+2900,Suspense,suspense,0.00,1975.30
+3000,Share Capital,equity,-1000.00,-1000.00
+3100,Retained Earnings,equity,-33394.50,-33394.50
+4000,Sales,revenue,0.00,-1388512.45
+4100,Other Income,revenue,0.00,-3140.25
+5000,Purchases,expense,0.00,598057.77
+6000,Wages and Salaries,expense,0.00,153845.49
+6100,Rent,expense,0.00,75824.59
+6200,Light and Heat,expense,0.00,89005.37
+6300,Office Costs,expense,0.00,148369.27
+6900,Sundry Write-offs,expense,0.00,412.88
