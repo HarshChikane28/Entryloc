@@ -174,6 +174,94 @@ The first answer can take about a minute while the model gets ready; later ones 
 
 ---
 
+## 6A. Audit mode: journal entry testing
+
+Audit mode helps an audit team test a client's journal entries. It is **read-only**: Entryloc never writes to the
+client's books in this mode. The tests are run by code, so the same data always gives the same result. The AI only
+explains why an entry was flagged, in plain English; it can't change a result, and it never says an entry is fine.
+
+**What it does**
+1. **Load** the client's general ledger and trial balance (CSV or Excel files). Reading QuickBooks directly is on
+   (read-only); reading TallyPrime directly shows as "coming soon" until it has passed its read-only check.
+2. **Check completeness.** Entryloc rebuilds every account's closing balance from the opening balance and the
+   journals and compares it with the client's trial balance. The tests only run once every account ties. If the
+   books can't be shown complete you can still run them by giving a reason of at least 10 characters; the reason is
+   recorded in the activity log and printed on the working paper.
+3. **Set up.** Check the account classes (cash, revenue, suspense and so on; guessed ones are highlighted) and the
+   test parameters (weekend days, bank holidays, the large-amount threshold).
+4. **Run the tests.** There are 18 (JT01 to JT18): unbalanced journals, weekend and holiday entries, round amounts,
+   period-end entries, entries made long after posting, unusual users, manual entries to revenue or cash, rarely
+   used accounts, possible duplicates, missing descriptions, suspense accounts, numbering gaps, large amounts and
+   cancelled or optional vouchers. A test that needs data the file doesn't have (for example entry dates) says so
+   and doesn't run.
+5. **Explain** (optional). The AI writes a short reason and the evidence an auditor would usually look at. Its text
+   is checked by code first; text that gives a verdict, a web address or a figure that isn't in the data is withheld.
+6. **Download the Excel working paper.** One sheet per test, the full population, the parameters used, fingerprints
+   of the input and the results, and this run's activity log.
+
+**Try it first.** Choose **Try the sample** to load a synthetic company (Northgate Trading Ltd) whose correct answers
+are known. The run's **Check against expected results** panel shows whether Entryloc finds exactly the planted
+exceptions. Files for the sample are in `src\ca_ai\samples\journal_testing\`. Every figure and name in them is made up.
+
+**Your own check.** A firm should run the sample on its own PC before relying on the tests, keep the printout, and
+agree the parameters (thresholds, holidays) with the engagement team. Entryloc doesn't need anyone's approval to run;
+the firm decides whether the procedure is suitable for the engagement.
+
+**Standards.** The revised ISA 240 applies to periods beginning on or after 15 December 2026 and expects auditors to
+show that the complete set of journals was tested. In India, auditors follow ICAI's SAs, which take up the ISAs with a
+delay; check whether the revised SA 240 is in force for your engagement. Entryloc's completeness check is good
+practice either way. Entryloc supports the procedure; the audit firm remains responsible for it and for its conclusions.
+
+**Good to know**
+- Dates in a file are read as day-first, month-first or year-first by looking at the whole column; a column that mixes
+  orders is refused, and an assumed order is shown on the preview.
+- Money is kept exactly (no rounding errors) and a file with a row it can't read is not complete until you fix it.
+- Audit mode is for the app only. The Claude plugin's access keys can't see it.
+
+---
+
+## 6B. Reconciliation: GST (India) and VAT (UK)
+
+Reconciliation compares the books with what the tax authority's return or download says, and lists the differences. It is
+a **report only**: Entryloc makes no entries in the books, and never sends anything to a supplier, the GST portal or HMRC.
+Matching is done by code, so the same files always give the same result. The AI only explains differences in plain
+English (and drafts a paragraph for a note to the supplier); it can't change a result.
+
+**India: GSTR-2B against the purchase register**
+1. Download GSTR-2B from the GST portal as **JSON** (Excel is read too, as a beta) and export the purchase register
+   (CSV or Excel). Choose **Reconciliation → India GST** and upload both. Reading the purchase register straight from
+   TallyPrime shows as "coming soon".
+2. Every invoice and credit note lands in one group: **Matched**, **Amount differs**, **In books not in 2B** (input tax
+   credit may be at risk), **In 2B not in books**, **Probable matches** (the number or date is written differently: a
+   person confirms or rejects each), **GSTIN mismatch**, or a duplicate on either side. The amount tolerance defaults to 1.00.
+3. **ITC at risk** adds the tax on invoices in the books that GSTR-2B doesn't show, the excess tax where the books claim
+   more than GSTR-2B, and so on. Probable matches are listed separately until you decide them.
+4. **Explain with AI** (optional) adds a short explanation to each difference and a draft note to the supplier with a
+   Copy button. The draft is never sent. Download the **Excel report** for the file.
+5. Only the B2B and credit/debit note sections of GSTR-2B are reconciled in this version; the others are counted and listed.
+
+**UK: a VAT return against the ledger**
+1. Choose **Reconciliation → UK VAT return**, give the period, the nine boxes (type them, or upload a CSV of box,value or
+   HMRC's MTD JSON), and the ledger (QuickBooks, or an uploaded general ledger).
+2. Entryloc checks the return's own arithmetic (box 3 = box 1 + box 2, box 5 = box 3 less box 4), works out boxes 1, 3, 4, 5,
+   6 and 7 from the ledger's VAT account, and shows each box's difference. Boxes 6 and 7 differ legitimately (outside-scope
+   items), so they are informational. Boxes 2, 8 and 9 (EU) are not compared. The standard (invoice) accounting basis is
+   assumed: cash accounting and flat-rate schemes are not supported.
+3. Payments to or from HMRC are left out. A journal that is both a sale and a purchase, or that touches the VAT account in some
+   other way, is listed as **unclassified** and counted in no box. A sale that also moves stock and cost of sales is still a sale.
+   Every run says the check is for the standard scheme only. A box left blank counts as not given; a negative box 5 is shown as a repayment.
+   Change the **VAT accounts** if Entryloc picked the wrong ones; the figures are worked out again.
+
+**Try it first.** **Try with sample data** loads Riverside Components Pvt Ltd (India) or Northgate Trading Ltd (UK), both
+made up, with the answers known in advance. The **Check against expected results** panel shows whether Entryloc finds
+exactly the planted cases. The files are in `src\ca_ai\samples\reconciliation\`.
+
+**Good to know.** A GSTR-2B with no invoices, a negative amount, a missing GSTIN or date, or a Total row in the register is called out in the run's notes (a Total row is skipped, never read as an invoice). Money is kept exactly. A register row Entryloc can't read is listed and left out, never guessed.
+The client's own GSTIN isn't stored, so check that the GSTR-2B belongs to the client. Reconciliation is for the app only;
+the Claude plugin's access keys can't see it.
+
+---
+
 ## 7. The AI model screen
 **AI model** shows which model Entryloc uses and whether it's answering. You don't need to change anything here:
 Entryloc comes set up for Ministral 3 8B. (Developers can switch to another model on this PC; see

@@ -71,3 +71,58 @@ def round_to(value: object, step: str = "1") -> Decimal:
     if unit <= 0:
         raise ValueError("step must be positive")
     return ((amount / unit).quantize(Decimal(1), rounding=ROUND_HALF_UP) * unit).quantize(PAISA)
+
+
+# ---- amounts as ledgers and general-ledger exports write them (any currency)
+_ANY_CURRENCY = re.compile(r"(?i)₹|£|\$|€|\brs\.?|\binr\.?|\bgbp\b|\busd\b|\beur\b")
+_EUROPEAN = re.compile(r",\d{1,2}$")
+MAX_AMOUNT = Decimal(10) ** 20  # anything bigger is a typo or an attack, and Decimal can no longer round it to the penny
+
+
+def parse_amount_checked(value: object) -> tuple[Decimal, bool]:
+    """Parse an amount to the penny/paisa. Returns (amount, was_rounded): was_rounded is True when the figure had more
+    than 2 decimals (rounded half-up). Accepts £ $ € ₹ GBP USD EUR INR Rs, '(1,234.50)', '1,234.50-' and Indian grouping.
+    A European figure such as '1.234,56' is refused (ValueError), never silently misread."""
+    if isinstance(value, bool):
+        raise ValueError("not an amount: a yes/no value")
+    if isinstance(value, Decimal):
+        exact = value
+    elif isinstance(value, int):
+        exact = Decimal(value)
+    elif isinstance(value, float):
+        exact = Decimal(repr(value)).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)  # drop float noise
+    else:
+        text = str(value if value is not None else "").replace("\xa0", " ").strip()
+        negative = False
+        if text.startswith("(") and text.endswith(")"):
+            negative, text = True, text[1:-1]
+        text = _ANY_CURRENCY.sub("", text).replace(" ", "").replace(" ", "")
+        if _EUROPEAN.search(text):
+            raise ValueError(f"not an amount: {value!r} looks like a European number format (comma as the decimal "
+                             "point); use 1234.56 or 1,234.56")
+        text = text.replace(",", "")
+        if text.endswith("-"):
+            negative, text = not negative, text[:-1]
+        if text.startswith("-"):
+            negative, text = not negative, text[1:]
+        elif text.startswith("+"):
+            text = text[1:]
+        try:
+            exact = Decimal(text)
+        except InvalidOperation:
+            raise ValueError(f"not an amount: {value!r}") from None
+        if negative:
+            exact = -exact
+    if not exact.is_finite():
+        raise ValueError(f"not an amount: {value!r}")
+    if abs(exact) >= MAX_AMOUNT:
+        raise ValueError("not a usable amount: it is larger than 100,000,000,000,000,000,000")
+    rounded = exact.quantize(PAISA, rounding=ROUND_HALF_UP)
+    if rounded == 0:
+        rounded = Decimal("0.00")  # never a negative zero
+    return rounded, rounded != exact
+
+
+def parse_amount(value: object) -> Decimal:
+    """to_money for any currency: £ $ € ₹ as well as Rs/INR."""
+    return parse_amount_checked(value)[0]

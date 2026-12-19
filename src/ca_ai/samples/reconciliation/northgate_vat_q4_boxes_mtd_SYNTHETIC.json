@@ -1,0 +1,12 @@
+{
+ "_synthetic": "Northgate Trading Ltd is fictitious",
+ "vatDueSales": 3405.0,
+ "vatDueAcquisitions": 0.0,
+ "totalVatDue": 3405.0,
+ "vatReclaimedCurrPeriod": 1190.0,
+ "netVatDue": 2215.0,
+ "totalValueSalesExVAT": 20025.0,
+ "totalValuePurchasesExVAT": 5950.0,
+ "totalValueGoodsSuppliedExVAT": 0.0,
+ "totalAcquisitionsExVAT": 0.0
+}

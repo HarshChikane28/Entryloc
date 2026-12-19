@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import json
 import re
+import socket
 import threading
+from decimal import Decimal
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -85,6 +88,83 @@ COMPANY_EXPORT = ("<ENVELOPE><BODY><DATA><COLLECTION>"
                   "</COLLECTION></DATA></BODY></ENVELOPE>")
 
 
+def _audit_request(body: str) -> bool:
+    return any(k in body for k in ("<ID>CaAiJtCompany</ID>", "<ID>CaAiJtGroups</ID>", "<ID>CaAiJtVchTypes</ID>",
+                                    "<ID>CaAiJtLedgers</ID>", "<REPORTNAME>Day Book</REPORTNAME>",
+                                    "<REPORTNAME>Trial Balance</REPORTNAME>"))
+
+
+def _tally_date(body: str, tag: str) -> str | None:
+    m = re.search(rf"<{tag}>(\d{{8}})</{tag}>", body)
+    return m[1] if m else None
+
+
+def _e(text: str) -> str:
+    import html
+    return html.escape(text, quote=True)
+
+
+def _audit_answer(books: dict, body: str) -> str:
+    """A pretend company for audit-mode reads. books: company, starting_from, vouchers_xml, groups, vtypes,
+    ledgers [(name, parent, opening in Tally's sign)], hide {master ids the Day Book leaves out}, non_accounting {types}."""
+    import xml.etree.ElementTree as ET
+    wrap = "<ENVELOPE><BODY><DATA><COLLECTION>{}</COLLECTION></DATA></BODY></ENVELOPE>"
+    if "<ID>CaAiJtCompany</ID>" in body:
+        return wrap.format(f'<COMPANY NAME="{books["company"]}"><BOOKSFROM>{books["starting_from"]}</BOOKSFROM>'
+                           f'<STARTINGFROM>{books["starting_from"]}</STARTINGFROM></COMPANY>')
+    if "<ID>CaAiJtGroups</ID>" in body:
+        return wrap.format("".join(f'<GROUP NAME="{_e(n)}"><PARENT>{_e(p)}</PARENT></GROUP>' for n, p in books["groups"].items()))
+    if "<ID>CaAiJtVchTypes</ID>" in body:
+        return wrap.format("".join(f'<VOUCHERTYPE NAME="{_e(n)}"><PARENT>{_e(p)}</PARENT></VOUCHERTYPE>' for n, p in books["vtypes"].items()))
+    root = ET.fromstring(books["vouchers_xml"])
+    vouchers = list(root.iter("VOUCHER"))
+    to = _tally_date(body, "SVTODATE") or "99999999"
+    if "<ID>CaAiJtLedgers</ID>" in body:
+        # What TallyPrime hung on (probe 2026-12-18): a period-bounded Ledger collection fetching CLOSINGBALANCE. The
+        # fake refuses it loudly so a regression can't pass; the safe request has no period and no balances at all.
+        assert "BALANCE" not in body, "never ask TallyPrime for ledger balances in a collection"
+        assert "SVFROMDATE" not in body and "SVTODATE" not in body, "never send a period with a Ledger collection"
+        return wrap.format("".join(f'<LEDGER NAME="{_e(n)}"><PARENT>{_e(p)}</PARENT></LEDGER>' for n, p, _ in books["ledgers"]))
+    if "<REPORTNAME>Trial Balance</REPORTNAME>" in body:
+        frm_ = _tally_date(body, "SVFROMDATE") or "00000000"
+
+        def total(name: str, before: bool) -> Decimal:
+            bal = next((Decimal(str(o)) for n, _, o in books["ledgers"] if n == name), Decimal(0))
+            for v in vouchers:  # the books themselves: the Day Book's `hide` list doesn't touch the trial balance
+                vt = v.findtext("VOUCHERTYPENAME")
+                d = v.findtext("DATE") or ""
+                if (d >= frm_ if before else d > to) or vt in books.get("non_accounting", ()) \
+                        or v.findtext("ISCANCELLED") == "Yes" or v.findtext("ISOPTIONAL") == "Yes":
+                    continue
+                for e in v.findall("ALLLEDGERENTRIES.LIST"):
+                    if e.findtext("LEDGERNAME") == name:
+                        bal += Decimal(e.findtext("AMOUNT"))
+            return bal
+
+        def col(tag: str, value: Decimal, debit: bool) -> str:
+            shown = value if (value < 0) == debit and value != 0 else Decimal(0)
+            return f"<{tag}><{tag}A>{shown:.2f}</{tag}A></{tag}>"
+        out = []
+        if books.get("tb_answer"):  # a canned answer, e.g. the real group-wise one a TallyPrime gave
+            return books["tb_answer"]
+        for g in books["groups"]:  # group subtotals sit among the ledger rows, as in the real report
+            if g not in {n for n, _, _ in books["ledgers"]}:
+                out.append(f"<DSPACCNAME><DSPDISPNAME>{_e(g)}</DSPDISPNAME></DSPACCNAME><DSPACCINFO>"
+                           f"{col('DSPCLDRAMT', Decimal(-9), True)}{col('DSPCLCRAMT', Decimal(7), False)}</DSPACCINFO>")
+        for n, _, _ in books["ledgers"]:
+            o, c = total(n, True), total(n, False)
+            out.append(f"<DSPACCNAME><DSPDISPNAME>{_e(n)}</DSPDISPNAME></DSPACCNAME><DSPACCINFO>"
+                       f"{col('DSPOPDRAMT', o, True)}{col('DSPOPCRAMT', o, False)}"
+                       f"{col('DSPCLDRAMT', c, True)}{col('DSPCLCRAMT', c, False)}</DSPACCINFO>")
+        return "<ENVELOPE>" + "".join(out) + "</ENVELOPE>"
+    frm = _tally_date(body, "SVFROMDATE") or "00000000"
+    out = []
+    for v in vouchers:
+        if frm <= (v.findtext("DATE") or "") <= to and v.findtext("MASTERID") not in books.get("hide", ()):
+            out.append(ET.tostring(v, encoding="unicode"))
+    return "<ENVELOPE><BODY><DATA><TALLYMESSAGE>" + "".join(out) + "</TALLYMESSAGE></DATA></BODY></ENVELOPE>"
+
+
 class _FakeTallyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._send("<RESPONSE>TallyPrime Server is Running</RESPONSE>")
@@ -93,6 +173,9 @@ class _FakeTallyHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8")
         self.server.requests.append(body)
         company = (re.search(r"<SVCURRENTCOMPANY>(.*?)</SVCURRENTCOMPANY>", body) or [None, ""])[1]
+        books = getattr(self.server, "audit_books", None)
+        if books is not None and _audit_request(body):  # audit mode reads: Day Book, ledger balances, groups, voucher types
+            return self._send(_audit_answer(books, body))
         if "<TYPE>VoucherType</TYPE>" in body:  # numbering settings: Manual + prevent duplicates, unless changed
             settings = self.server.voucher_settings.get(company, {})
             xml = "<ENVELOPE><BODY><DATA><COLLECTION>" + "".join(
@@ -150,6 +233,7 @@ def fake_tally():
     server.voucher_settings = {}  # {company: {voucher type: (method, prevent duplicates)}}
     server.voucher_numbers = {}   # {company: {voucher type: [numbers already used]}}
     server.loaded_companies = None  # None: the default pair (COMPANY_EXPORT); or a list of open company names
+    server.audit_books = None    # a dict (see _audit_answer) to answer audit-mode reads
     server.ledger_exports = {}   # {company: [(ledger, group)]}; others get LEDGER_EXPORT
     server.url = f"http://127.0.0.1:{server.server_address[1]}"
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -174,6 +258,31 @@ def make_service(tmp_path):
 def _no_quickbooks(realm_id):
     from ca_ai.quickbooks import QuickBooksError
     raise QuickBooksError(f"QuickBooks company {realm_id} isn't connected (test)")
+
+
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """No test may reach a machine other than this one: the fake servers on 127.0.0.1 are the only allowed peers."""
+    real_connect = socket.create_connection
+    real_urlopen = urllib.request.urlopen
+
+    def connect(address, *args, **kwargs):
+        if address[0] not in _LOOPBACK:
+            raise RuntimeError(f"test tried to open a connection to {address[0]}, which is not this PC")
+        return real_connect(address, *args, **kwargs)
+
+    def urlopen(url, *args, **kwargs):
+        target = url.full_url if hasattr(url, "full_url") else str(url)
+        host = urllib.request.urlparse(target).hostname
+        if host not in _LOOPBACK:
+            raise RuntimeError(f"test tried to fetch {target}, which is not on this PC")
+        return real_urlopen(url, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
 
 
 TEST_USER = {"username": "tester", "display_name": "CA Tester", "password": "a-long-test-password"}

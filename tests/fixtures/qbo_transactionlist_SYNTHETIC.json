@@ -1,0 +1,165 @@
+{
+ "_comment": "SYNTHETIC SAMPLE DATA: hand-made in the shape of QuickBooks Online's answers; not captured from a real company.",
+ "Header": {
+  "ReportName": "TransactionList"
+ },
+ "Columns": {
+  "Column": [
+   {
+    "ColTitle": "Date",
+    "ColType": "Date",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "tx_date"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Transaction Type",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "txn_type"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Num",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "doc_num"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Created By",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "create_by"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Date Created",
+    "ColType": "DateTime",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "create_date"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Last Modified By",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "last_mod_by"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Last Modified",
+    "ColType": "DateTime",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "last_mod_date"
+     }
+    ]
+   }
+  ]
+ },
+ "Rows": {
+  "Row": [
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "2025-04-15"
+     },
+     {
+      "value": "Journal Entry",
+      "id": "11"
+     },
+     {
+      "value": "JE-1"
+     },
+     {
+      "value": "Jane Smith"
+     },
+     {
+      "value": "2025-04-15T09:30:00Z"
+     },
+     {
+      "value": "Jane Smith"
+     },
+     {
+      "value": "2025-04-15T09:30:00Z"
+     }
+    ]
+   },
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "2025-05-02"
+     },
+     {
+      "value": "Invoice",
+      "id": "21"
+     },
+     {
+      "value": "1001"
+     },
+     {
+      "value": "Alan Khan"
+     },
+     {
+      "value": "2025-05-02T10:00:00Z"
+     },
+     {
+      "value": "Alan Khan"
+     },
+     {
+      "value": "2025-05-03T08:00:00Z"
+     }
+    ]
+   },
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "2025-05-30"
+     },
+     {
+      "value": "Journal Entry",
+      "id": "12"
+     },
+     {
+      "value": "JE-2"
+     },
+     {
+      "value": "Jane Smith"
+     },
+     {
+      "value": "2025-05-31T23:30:00Z"
+     },
+     {
+      "value": "Jane Smith"
+     },
+     {
+      "value": "2025-05-31T23:30:00Z"
+     }
+    ]
+   }
+  ]
+ }
+}

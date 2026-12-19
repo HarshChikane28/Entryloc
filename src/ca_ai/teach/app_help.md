@@ -40,6 +40,27 @@ copy company must number vouchers the same way as the real books.
 Every AI step, review, approval and posting is written to the activity log on this PC. Each entry is chained to the
 one before it with a hash, so a change to an old entry shows up as a broken chain.
 
+# Reconciliation (GST and VAT)
+Reconciliation compares the books with the tax return and lists the differences. It is a report only: Entryloc makes no
+entries and sends nothing to a supplier, the GST portal or HMRC. Choose Reconciliation in the menu. India: upload GSTR-2B
+(JSON from the GST portal, or Excel as a beta) and the purchase register; each invoice is matched, differs in amount, is in
+the books but not in 2B (input tax credit may be at risk), is in 2B but not in the books, or is a probable match that a
+person confirms or rejects. UK: give the VAT return's nine boxes and the ledger (QuickBooks or an uploaded general ledger);
+Entryloc checks the return's arithmetic and compares boxes 1, 3, 4, 5, 6 and 7 with the VAT account. The AI only explains
+differences and drafts a note to the supplier that is never sent. Try with sample data shows how it works. Reconciliation
+isn't available to the Claude plugin.
+
+# Audit mode (journal testing)
+Audit mode tests a client's journal entries for an audit team. It only reads: Entryloc never writes to the client's
+books in this mode. Choose Audit mode in the menu, upload the client's general ledger and trial balance (CSV or Excel)
+and press Load and check completeness. Entryloc rebuilds every account's closing balance from the opening balance and
+the journals and compares it with the trial balance. Only when everything ties do the 18 tests run, unless you give a
+reason (at least 10 characters), which is recorded. The tests are run by code, not by the AI, so the same data always
+gives the same result. After the tests, Explain exceptions with AI writes a short reason for each flagged entry; its
+text is checked by code and never changes a result. The Working paper tab downloads an Excel file with a sheet per
+test. Try the sample shows a made-up company whose correct answers are known. Reading TallyPrime and QuickBooks
+directly is coming soon. Audit mode isn't available to the Claude plugin.
+
 # Which AI model is used, and where it runs
 By default Entryloc uses Ministral 3 8B through Ollama, running on this PC. The AI model screen shows the model in
 use and whether it is answering, and lets you switch to another model on any model server on this PC (Ollama,

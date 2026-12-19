@@ -166,6 +166,63 @@ stops the Codespace), then `python -m ca_ai job approve <id> --by "<CA>"` and `j
   lines use) and `summary.new_ledgers_pending`. `shadow_result` and `live_result` gain `ledgers`: one result per ledger.
 - Check code `new_ledger_pending` (error): a line uses a proposal the CA hasn't approved.
 
+## Audit mode: journal testing
+
+All routes need a signed-in session. **Access keys are refused with 403 on `/journal-testing/*`**, even for GET.
+Runs load in the background (poll `GET /journal-testing/runs/{id}`; `status` is `loading`, `loaded`, `tested` or `failed`).
+Money is a string with two decimals. Errors are `{detail, problems[]}`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/journal-testing/tests` | | the 18 tests: `{id, name, definition, needs[], population, parameters[], rules_version}` |
+| GET | `/journal-testing/presets` | | `{uk, india, other}`: `{weekend_days, holidays[], timezone, currency}` |
+| GET | `/journal-testing/sources` | | `{file, tally, quickbooks}`: which sources are switched on |
+| POST | `/journal-testing/preview` | multipart `gl_file`, `date_order?`, `jurisdiction?`, `column_map?` | what Entryloc understood of the header; when columns can't be found it returns `needs_mapping: true`, the file's `header`, and `required_roles`, and the upload takes the chosen `column_map` |
+| GET | `/journal-testing/runs?company_id=` | | runs, newest first |
+| POST | `/journal-testing/runs` | `{company_id, source: "tally"\|"quickbooks", period_start, period_end, jurisdiction}` | 202 run. 409 if the client's software differs, the period crosses a financial year end, or the source isn't switched on |
+| POST | `/journal-testing/runs/upload` | multipart `gl_file`, `tb_file?`, `period_start`, `period_end`, `jurisdiction`, `company_id?`, `client_label?`, `date_order?`, `column_map?` (JSON), `allow_duplicate?` | 202 run. 409 if the same files were loaded before; 413 over 100 MB |
+| POST | `/journal-testing/sample` | `{variant: "main"\|"incomplete"\|"unbalanced"}` | 201 run (tested, or loaded for the incomplete variant) |
+| GET | `/journal-testing/runs/{id}` | | the run: status, progress, completeness, tests, explain counts, fingerprints |
+| GET | `/journal-testing/runs/{id}/completeness` | | `{summary, accounts[]}` with opening, movements, rebuilt and the client's closing |
+| GET / PUT | `/journal-testing/runs/{id}/accounts` | PUT `{classes: {key: class}}` | the accounts with their classes |
+| PUT | `/journal-testing/runs/{id}/parameters` | `{params: {...}}` | the run; 400 for a bad value |
+| POST | `/journal-testing/runs/{id}/test` | `{override_reason?}` | the run. 409 while the books aren't shown complete (give a reason of 10+ characters), or while an explain job is running |
+| GET | `/journal-testing/runs/{id}/exceptions?test_id=&offset=&limit=` | | `{total, rows[]}` with facts and each explanation |
+| GET | `/journal-testing/runs/{id}/journals/{key}` | | one journal with its lines and the tests that flagged it |
+| POST | `/journal-testing/runs/{id}/explain` | `{limit?}` (1 to 2000, default 300) | 202. 409 if already running; 503 if no model is configured |
+| GET | `/journal-testing/runs/{id}/workpaper.xlsx` | | the Excel working paper (download) |
+| GET | `/journal-testing/runs/{id}/validation` | | sample runs only: `{variant, passed, matched, total, items[]}` |
+
+The activity log gets `jt_run_created`, `jt_data_loaded`, `jt_completeness`, `jt_load_failed`, `jt_classes_changed`,
+`jt_params_changed`, `jt_completeness_override`, `jt_tests_run`, `jt_workpaper_exported` and, with actor `ai`,
+`jt_explain_started`, `jt_explanation` (one per model call, with the prompt's SHA-256 and the output) and `jt_explain_finished`.
+
+## Reconciliation: GST and UK VAT
+
+Same rules as audit mode: a signed-in session, **403 for access keys on `/reconciliations/*`**, money as strings with two
+decimals, errors as `{detail, problems[]}`. A run matches in the background (poll `GET /reconciliations/{id}`; `status` is
+`loading`, `done` or `failed`). Reconciliation is a report: nothing is written to any books or sent anywhere.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/reconciliations/sources` | | `{file, tally, quickbooks}`: which live sources are switched on |
+| POST | `/reconciliations/gst` | multipart `gstr2b_file` (.json/.xlsx), `books_source` (`file`\|`tally`), `books_file?`, `books_from?`, `books_to?` (default: the 2B month), `company_id?`, `client_label?`, `tolerance?` (0 to 10, default 1.00), `allow_duplicate?` | 202 run. 400 for a file that isn't a GSTR-2B or purchase register; 409 for a duplicate, or `tally` when it isn't switched on |
+| POST | `/reconciliations/vat` | multipart `period_start`, `period_end`, `boxes` (JSON `{box1..box9}`) or `boxes_file` (.csv `box,value` / MTD .json), `ledger_source` (`file`\|`quickbooks`), `gl_file?`, `company_id?`, `client_label?`, `tolerance?`, `allow_duplicate?` | 202 run |
+| POST | `/reconciliations/sample` | `{kind: "gst"\|"vat"}` | 201 run (done) |
+| GET | `/reconciliations?company_id=&kind=` | | runs, newest first |
+| GET | `/reconciliations/{id}` | | `{kind, status, progress, summary, problems[], params, bucket_counts, probable_open, sources[], explain, input_fingerprint, results_fingerprint, is_sample, ...}` |
+| GET | `/reconciliations/{id}/items?bucket=&offset=&limit=` | | `{total, rows[]}`; GST buckets `MATCHED`, `AMOUNT_DIFFERS`, `IN_BOOKS_NOT_IN_2B`, `IN_2B_NOT_IN_BOOKS`, `PROBABLE_MATCH`, `GSTIN_MISMATCH`, `DUPLICATE_IN_BOOKS`, `DUPLICATE_IN_2B`; VAT buckets `BOX`, `SETTLEMENT`, `UNCLASSIFIED`, `NO_VAT` |
+| POST | `/reconciliations/{id}/items/{n}/decision` | `{decision: "confirm"\|"reject", note?}` | the item. 409 unless it is an undecided probable match |
+| GET / PUT | `/reconciliations/{id}/vat-accounts` | PUT `{accounts: [key]}` | VAT runs: the accounts, or the run recalculated |
+| POST | `/reconciliations/{id}/explain` | `{limit?}` (1 to 2000, default 300) | 202. 409 if running; 503 if no model is configured |
+| GET | `/reconciliations/{id}/report.xlsx` | | the Excel report (download) |
+| GET | `/reconciliations/{id}/validation` | | sample runs only: `{passed, matched, total, items[]}` |
+
+Activity-log actions: `recon_run_created`, `recon_loaded`, `recon_matched`, `recon_item_decided`,
+`recon_vat_accounts_changed`, `recon_load_failed`, `recon_report_exported` and, with actor `ai`, `recon_explain_started`,
+`recon_explanation` (one per model call, with the prompt's SHA-256 and the output) and `recon_explain_finished`. The
+reconciliation version is `rc-1`.
+
 ## Errors
 Every error is `{"detail": "...", "problems": ["..."]}`. `problems` lists what to fix, e.g. `"line 4: no ledger: ..."`.
 - `400`: bad input (unreadable file, unknown ledger, missing `confirm`)

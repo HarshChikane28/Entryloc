@@ -1,0 +1,28 @@
+{
+ "_comment": "SYNTHETIC SAMPLE DATA: hand-made in the shape of QuickBooks Online's answers; not captured from a real company.",
+ "Invoice": [
+  {
+   "Id": "21",
+   "MetaData": {
+    "CreateTime": "2025-05-02T10:00:00+00:00",
+    "LastUpdatedTime": "2025-05-03T08:00:00+00:00"
+   }
+  }
+ ],
+ "JournalEntry": [
+  {
+   "Id": "11",
+   "MetaData": {
+    "CreateTime": "2025-04-15T09:30:00Z",
+    "LastUpdatedTime": "2025-04-15T09:30:00Z"
+   }
+  },
+  {
+   "Id": "12",
+   "MetaData": {
+    "CreateTime": "2025-05-31T23:30:00Z",
+    "LastUpdatedTime": "2025-05-31T23:30:00Z"
+   }
+  }
+ ]
+}

@@ -11,7 +11,7 @@ $work = Join-Path $repo "build\pyinstaller"
   --distpath $out --workpath $work --specpath $work `
   --paths (Join-Path $repo "src") `
   --collect-data ca_ai --collect-submodules ca_ai --collect-submodules uvicorn `
-  --hidden-import openpyxl `
+  --hidden-import openpyxl --collect-data tzdata `
   --add-data "$(Join-Path $repo 'docs\USER_GUIDE.md');docs" `
   (Join-Path $repo "packaging\engine_main.py")
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }

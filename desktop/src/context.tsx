@@ -9,7 +9,11 @@ export type Screen =
   | { name: "clients" }
   | { name: "activity" }
   | { name: "model" }
-  | { name: "chat" };
+  | { name: "chat" }
+  | { name: "audit" }
+  | { name: "auditRun"; runId: number }
+  | { name: "reconcile" }
+  | { name: "reconRun"; runId: number };
 
 export type AppState = {
   /** The signed-in user's name: every review and approval is recorded under it. */

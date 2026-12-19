@@ -1,0 +1,151 @@
+{
+ "_comment": "SYNTHETIC SAMPLE DATA: hand-made in the shape of QuickBooks Online's answers; not captured from a real company.",
+ "Header": {
+  "ReportName": "TrialBalance"
+ },
+ "Columns": {
+  "Column": [
+   {
+    "ColTitle": "Account",
+    "ColType": "String",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "account_name"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Debit",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "debit"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Credit",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "credit"
+     }
+    ]
+   }
+  ]
+ },
+ "Rows": {
+  "Row": [
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "Checking",
+      "id": "35"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "500.00"
+     }
+    ]
+   },
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "Accounts Receivable (A/R)",
+      "id": "84"
+     },
+     {
+      "value": "1,200.00"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "Rent",
+      "id": "7"
+     },
+     {
+      "value": "575.50"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "Sales",
+      "id": "80"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "1,200.00"
+     }
+    ]
+   },
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "Ask My Accountant",
+      "id": "90"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "75.50"
+     }
+    ]
+   },
+   {
+    "type": "Data",
+    "ColData": [
+     {
+      "value": "Retained Earnings",
+      "id": "33"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "type": "Section",
+    "group": "GrandTotal",
+    "Summary": {
+     "ColData": [
+      {
+       "value": "TOTAL"
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

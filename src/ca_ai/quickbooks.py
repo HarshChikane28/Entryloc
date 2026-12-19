@@ -364,6 +364,10 @@ class QuickBooksClient:
                 return out
             start += page
 
+    def report(self, name: str, params: dict | None = None) -> dict:
+        """One of QuickBooks' reports (read only), e.g. JournalReport or TrialBalance, as Intuit's JSON."""
+        return self._call("GET", f"reports/{name}", params=params)
+
     def company_name(self) -> str:
         info = self._call("GET", f"companyinfo/{self.realm_id}")
         return info.get("CompanyInfo", {}).get("CompanyName", "")

@@ -11,6 +11,10 @@ import { Clients } from "./screens/Clients";
 import { Activity } from "./screens/Activity";
 import { ModelScreen } from "./screens/Model";
 import { Chat } from "./screens/Chat";
+import { AuditMode } from "./screens/AuditMode";
+import { AuditRun } from "./screens/AuditRun";
+import { Reconcile } from "./screens/Reconcile";
+import { ReconRun } from "./screens/ReconRun";
 
 // Signed out after this long without a key press or mouse use, so an unattended PC doesn't show client data.
 const LOCK_AFTER_MINUTES = 15;
@@ -137,8 +141,11 @@ function Main({ user, software, health, engineDown, onSwitchBooks, onSignOut }: 
   const selectCompany = (id: number) => { setCompanyId(id); saveCompany(software, id); setScreen({ name: "statements" }); };
   const go = (s: Screen) => setScreen(s);
 
-  const nav: Array<[Screen["name"], string]> = [["statements", "Statements"], ["chat", "Ask Entryloc"], ["clients", "Clients & ledgers"], ["activity", "Activity log"], ["model", "AI model"]];
-  const title = { statements: "Statements", review: "Review sheet", clients: "Clients & ledgers", activity: "Activity log", model: "AI model", chat: "Ask Entryloc" }[screen.name];
+  const nav: Array<[Screen["name"], string]> = [["statements", "Statements"], ["audit", "Audit mode"], ["reconcile", "Reconciliation"], ["chat", "Ask Entryloc"], ["clients", "Clients & ledgers"], ["activity", "Activity log"], ["model", "AI model"]];
+  const title = screen.name === "auditRun" ? `Audit run #${screen.runId}` : screen.name === "reconRun" ? `Reconciliation #${screen.runId}` : {
+    statements: "Statements", review: "Review sheet", clients: "Clients & ledgers", activity: "Activity log", model: "AI model",
+    chat: "Ask Entryloc", audit: "Audit mode: journal testing", reconcile: "GST/VAT reconciliation",
+  }[screen.name];
   const modelUp = health ? (health.model_running ?? health.ollama_running) : undefined;
   const tally = software === "tally";
 
@@ -160,7 +167,7 @@ function Main({ user, software, health, engineDown, onSwitchBooks, onSignOut }: 
           </div>
           <nav className="nav">
             {nav.map(([name, label]) => (
-              <button key={name} className={screen.name === name || (name === "statements" && screen.name === "review") ? "active" : ""}
+              <button key={name} className={screen.name === name || (name === "statements" && screen.name === "review") || (name === "audit" && screen.name === "auditRun") || (name === "reconcile" && screen.name === "reconRun") ? "active" : ""}
                 onClick={() => go({ name } as Screen)}>{label}</button>
             ))}
           </nav>
@@ -184,7 +191,11 @@ function Main({ user, software, health, engineDown, onSwitchBooks, onSignOut }: 
               screen.name === "review" ? <Review batchId={screen.batchId} key={screen.batchId} /> :
               screen.name === "clients" ? <Clients /> :
               screen.name === "model" ? <ModelScreen /> :
-              screen.name === "chat" ? <Chat /> : <Activity />}
+              screen.name === "chat" ? <Chat /> :
+              screen.name === "audit" ? <AuditMode /> :
+              screen.name === "auditRun" ? <AuditRun runId={screen.runId} key={screen.runId} /> :
+              screen.name === "reconcile" ? <Reconcile /> :
+              screen.name === "reconRun" ? <ReconRun runId={screen.runId} key={screen.runId} /> : <Activity />}
           </div>
         </main>
 

@@ -1,0 +1,124 @@
+{
+ "Header": {
+  "Time": "2026-12-18T09:59:14-08:00",
+  "ReportName": "TrialBalance",
+  "ReportBasis": "Accrual",
+  "StartPeriod": "2026-01-01",
+  "EndPeriod": "2026-01-01",
+  "SummarizeColumnsBy": "Total",
+  "Currency": "GBP",
+  "Option": [
+   {
+    "Name": "NoReportData",
+    "Value": "false"
+   }
+  ]
+ },
+ "Columns": {
+  "Column": [
+   {
+    "ColTitle": "",
+    "ColType": "Account"
+   },
+   {
+    "ColTitle": "Debit",
+    "ColType": "Money"
+   },
+   {
+    "ColTitle": "Credit",
+    "ColType": "Money"
+   }
+  ]
+ },
+ "Rows": {
+  "Row": [
+   {
+    "ColData": [
+     {
+      "value": "Current",
+      "id": "81"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "8958.79"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Accumulated Depreciation",
+      "id": "3"
+     },
+     {
+      "value": ""
+     },
+     {
+      "value": "99.99"
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "VAT Control",
+      "id": "53"
+     },
+     {
+      "value": "1414.50"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Note Payable",
+      "id": "63"
+     },
+     {
+      "value": "376.78"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "ColData": [
+     {
+      "value": "Retained Earnings",
+      "id": "2"
+     },
+     {
+      "value": "7267.50"
+     },
+     {
+      "value": ""
+     }
+    ]
+   },
+   {
+    "Summary": {
+     "ColData": [
+      {
+       "value": "TOTAL"
+      },
+      {
+       "value": "9058.78"
+      },
+      {
+       "value": "9058.78"
+      }
+     ]
+    },
+    "type": "Section",
+    "group": "GrandTotal"
+   }
+  ]
+ }
+}

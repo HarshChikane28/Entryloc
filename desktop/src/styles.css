@@ -205,3 +205,6 @@ label.field > span { display: block; font-size: 12px; color: var(--slate); margi
 .avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--navy); color: var(--white); display: inline-flex;
   align-items: center; justify-content: center; font-size: 12px; }
 @media (max-width: 640px) { .books { grid-template-columns: 1fr; } }
+
+/* reconciliation: cells and rows where the books and the other side disagree */
+table.grid td.bad, table.grid tr.bad td { background: #fdecea; font-weight: 600; }

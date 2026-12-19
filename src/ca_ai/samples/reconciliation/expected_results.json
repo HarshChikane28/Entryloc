@@ -1,0 +1,200 @@
+{
+ "recon_version": "rc-1",
+ "synthetic": "Riverside Components Pvt Ltd and Northgate Trading Ltd are fictitious",
+ "india": {
+  "client_gstin": "27AAACR5055K1Z7",
+  "return_period": "032026",
+  "counts": {
+   "MATCHED": 7,
+   "AMOUNT_DIFFERS": 1,
+   "IN_BOOKS_NOT_IN_2B": 2,
+   "IN_2B_NOT_IN_BOOKS": 1,
+   "PROBABLE_MATCH": 1,
+   "GSTIN_MISMATCH": 1,
+   "DUPLICATE_IN_BOOKS": 1,
+   "DUPLICATE_IN_2B": 0
+  },
+  "itc_at_risk": "9360.00",
+  "items": [
+   {
+    "case": "C1",
+    "bucket": "MATCHED",
+    "flags": [],
+    "books": "ES/2025-26/0412",
+    "gstr2b": "ES/2025-26/0412",
+    "voucher": "PUR-31"
+   },
+   {
+    "case": "C2",
+    "bucket": "MATCHED",
+    "flags": [],
+    "books": "HM-1187",
+    "gstr2b": "HM1187",
+    "voucher": "PUR-32"
+   },
+   {
+    "case": "C3",
+    "bucket": "AMOUNT_DIFFERS",
+    "flags": [],
+    "books": "LP/778",
+    "gstr2b": "LP/778",
+    "voucher": "PUR-33"
+   },
+   {
+    "case": "C4",
+    "bucket": "IN_BOOKS_NOT_IN_2B",
+    "flags": [],
+    "books": "NL-5521",
+    "gstr2b": null,
+    "voucher": "PUR-34"
+   },
+   {
+    "case": "C5",
+    "bucket": "IN_2B_NOT_IN_BOOKS",
+    "flags": [],
+    "books": null,
+    "gstr2b": "OT/3390",
+    "voucher": null
+   },
+   {
+    "case": "C6",
+    "bucket": "PROBABLE_MATCH",
+    "flags": [],
+    "books": "NL/0098/2025-26",
+    "gstr2b": "NL-98",
+    "voucher": "PUR-35"
+   },
+   {
+    "case": "C7",
+    "bucket": "GSTIN_MISMATCH",
+    "flags": [
+     "same_pan",
+     "tax_type_vs_state"
+    ],
+    "books": "PT-2044",
+    "gstr2b": "PT-2044",
+    "voucher": "PUR-36"
+   },
+   {
+    "case": "C8a",
+    "bucket": "MATCHED",
+    "flags": [],
+    "books": "HM-1190",
+    "gstr2b": "HM-1190",
+    "voucher": "PUR-41"
+   },
+   {
+    "case": "C8b",
+    "bucket": "DUPLICATE_IN_BOOKS",
+    "flags": [],
+    "books": "HM-1190",
+    "gstr2b": null,
+    "voucher": "PUR-42"
+   },
+   {
+    "case": "C9",
+    "bucket": "MATCHED",
+    "flags": [],
+    "books": "ES-CN-07",
+    "gstr2b": "ES-CN-07",
+    "voucher": "PUR-43"
+   },
+   {
+    "case": "C10",
+    "bucket": "MATCHED",
+    "flags": [
+     "itc_not_available_in_2b"
+    ],
+    "books": "LP/781",
+    "gstr2b": "LP/781",
+    "voucher": "PUR-44"
+   },
+   {
+    "case": "C11",
+    "bucket": "MATCHED",
+    "flags": [
+     "rounding"
+    ],
+    "books": "OT/3391",
+    "gstr2b": "OT/3391",
+    "voucher": "PUR-45"
+   },
+   {
+    "case": "C12",
+    "bucket": "MATCHED",
+    "flags": [
+     "date_differs"
+    ],
+    "books": "ES/2025-26/0430",
+    "gstr2b": "ES/2025-26/0430",
+    "voucher": "PUR-46"
+   },
+   {
+    "case": "C13",
+    "bucket": "IN_BOOKS_NOT_IN_2B",
+    "flags": [
+     "invalid_gstin"
+    ],
+    "books": "BS-101",
+    "gstr2b": null,
+    "voucher": "PUR-47"
+   }
+  ]
+ },
+ "uk": {
+  "period": [
+   "2026-01-01",
+   "2026-03-31"
+  ],
+  "arithmetic_ok": true,
+  "boxes": {
+   "1": {
+    "ledger": "3405.00",
+    "difference": "0.00",
+    "status": "ties"
+   },
+   "3": {
+    "ledger": "3405.00",
+    "difference": "0.00",
+    "status": "ties"
+   },
+   "4": {
+    "ledger": "1250.00",
+    "difference": "-60.00",
+    "status": "differs"
+   },
+   "5": {
+    "ledger": "2155.00",
+    "difference": "60.00",
+    "status": "differs"
+   },
+   "6": {
+    "ledger": "20025.00",
+    "difference": "0.00",
+    "status": "ties"
+   },
+   "7": {
+    "ledger": "5890.00",
+    "difference": "60.00",
+    "status": "informational"
+   },
+   "2": {
+    "status": "not_compared"
+   },
+   "8": {
+    "status": "not_compared"
+   },
+   "9": {
+    "status": "not_compared"
+   }
+  },
+  "settlements": [
+   "PY-3001"
+  ],
+  "no_vat": [
+   "PY-3002"
+  ],
+  "unclassified": [],
+  "bad_arith_message": "Box 3 should be Box 1 + Box 2 = 3405.00"
+ }
+}

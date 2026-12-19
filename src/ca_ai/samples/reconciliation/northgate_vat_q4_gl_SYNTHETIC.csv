@@ -1,0 +1,28 @@
+# SYNTHETIC SAMPLE DATA: Northgate Trading Ltd and every name in this file are fictitious. Made by scripts/make_recon_samples.py.
+journal_id,line_no,posting_date,entry_date,document_date,journal_type,source,document_ref,account_code,account_name,debit,credit,description,entered_by,account_class
+SI-1001,1,2026-01-12,2026-01-12,2026-01-12,SI,si,SI-1001,1100,Trade Debtors,12000.00,,Sales invoice SI-1001,jsmith,receivable
+SI-1001,2,2026-01-12,2026-01-12,2026-01-12,SI,si,SI-1001,4000,Sales,,10000.00,Sales invoice SI-1001,jsmith,revenue
+SI-1001,3,2026-01-12,2026-01-12,2026-01-12,SI,si,SI-1001,2200,VAT Control,,2000.00,Sales invoice SI-1001,jsmith,tax
+SI-1002,1,2026-02-09,2026-02-09,2026-02-09,SI,si,SI-1002,1100,Trade Debtors,6030.00,,Sales invoice SI-1002,jsmith,receivable
+SI-1002,2,2026-02-09,2026-02-09,2026-02-09,SI,si,SI-1002,4000,Sales,,5025.00,Sales invoice SI-1002,jsmith,revenue
+SI-1002,3,2026-02-09,2026-02-09,2026-02-09,SI,si,SI-1002,2200,VAT Control,,1005.00,Sales invoice SI-1002,jsmith,tax
+SI-1003,1,2026-03-16,2026-03-16,2026-03-16,SI,si,SI-1003,1100,Trade Debtors,2400.00,,Sales invoice SI-1003,jsmith,receivable
+SI-1003,2,2026-03-16,2026-03-16,2026-03-16,SI,si,SI-1003,4000,Sales,,2000.00,Sales invoice SI-1003,jsmith,revenue
+SI-1003,3,2026-03-16,2026-03-16,2026-03-16,SI,si,SI-1003,2200,VAT Control,,400.00,Sales invoice SI-1003,jsmith,tax
+SI-1004,1,2026-03-18,2026-03-18,2026-03-18,SI,si,SI-1004,1100,Trade Debtors,3000.00,,Zero-rated export SI-1004,jsmith,receivable
+SI-1004,2,2026-03-18,2026-03-18,2026-03-18,SI,si,SI-1004,4000,Sales,,3000.00,Zero-rated export SI-1004,jsmith,revenue
+PI-2001,1,2026-01-20,2026-01-20,2026-01-20,PI,pi,PI-2001,5000,Purchases,4000.00,,Purchase invoice PI-2001,jsmith,expense
+PI-2001,2,2026-01-20,2026-01-20,2026-01-20,PI,pi,PI-2001,2200,VAT Control,800.00,,Purchase invoice PI-2001,jsmith,tax
+PI-2001,3,2026-01-20,2026-01-20,2026-01-20,PI,pi,PI-2001,2100,Trade Creditors,,4800.00,Purchase invoice PI-2001,jsmith,payable
+PI-2002,1,2026-02-17,2026-02-17,2026-02-17,PI,pi,PI-2002,6300,Office Costs,750.00,,Purchase invoice PI-2002,jsmith,expense
+PI-2002,2,2026-02-17,2026-02-17,2026-02-17,PI,pi,PI-2002,2200,VAT Control,150.00,,Purchase invoice PI-2002,jsmith,tax
+PI-2002,3,2026-02-17,2026-02-17,2026-02-17,PI,pi,PI-2002,2100,Trade Creditors,,900.00,Purchase invoice PI-2002,jsmith,payable
+PI-2003,1,2026-03-10,2026-03-10,2026-03-10,PI,pi,PI-2003,5000,Purchases,1200.00,,Purchase invoice PI-2003,jsmith,expense
+PI-2003,2,2026-03-10,2026-03-10,2026-03-10,PI,pi,PI-2003,2200,VAT Control,240.00,,Purchase invoice PI-2003,jsmith,tax
+PI-2003,3,2026-03-10,2026-03-10,2026-03-10,PI,pi,PI-2003,2100,Trade Creditors,,1440.00,Purchase invoice PI-2003,jsmith,payable
+PY-3001,1,2026-02-06,2026-02-06,2026-02-06,PY,py,PY-3001,2200,VAT Control,2315.40,,VAT paid to HMRC,jsmith,tax
+PY-3001,2,2026-02-06,2026-02-06,2026-02-06,PY,py,PY-3001,1000,Bank Current Account,,2315.40,VAT paid to HMRC,jsmith,cash
+PY-3002,1,2026-01-30,2026-01-30,2026-01-30,PY,py,PY-3002,6000,Wages and Salaries,8000.00,,Wages,jsmith,expense
+PY-3002,2,2026-01-30,2026-01-30,2026-01-30,PY,py,PY-3002,1000,Bank Current Account,,8000.00,Wages,jsmith,cash
+JNL-4001,1,2026-03-25,2026-03-25,2026-03-25,JNL,manual,JNL-4001,2200,VAT Control,60.00,,VAT adjustment,jsmith,tax
+JNL-4001,2,2026-03-25,2026-03-25,2026-03-25,JNL,manual,JNL-4001,6300,Office Costs,,60.00,VAT adjustment,jsmith,expense

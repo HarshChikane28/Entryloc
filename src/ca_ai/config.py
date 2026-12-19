@@ -46,6 +46,7 @@ class Settings:
     model_url: str | None = None  # None: ollama_url for Ollama, DEFAULT_MODEL_URLS["openai"] otherwise
     model_api_key: str | None = None  # only for local servers that ask for one (vLLM --api-key); never leaves the PC
     model_keep_alive: str = "30m"  # Ollama: keep the model loaded this long after a request (default there: 5m)
+    audit_live: tuple = ("quickbooks",)  # books audit mode may read directly: "tally", "quickbooks". QuickBooks is on (its probe passed on the sandbox and the recorded answers tie); Tally stays off until a probe passes
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir)
@@ -69,6 +70,7 @@ class Settings:
             model_url=os.environ.get("CA_AI_MODEL_URL") or None,
             model_api_key=os.environ.get("CA_AI_MODEL_API_KEY") or None,
             model_keep_alive=os.environ.get("CA_AI_MODEL_KEEP_ALIVE") or "30m",
+            audit_live=tuple(x.strip() for x in os.environ.get("CA_AI_AUDIT_LIVE", "quickbooks").split(",") if x.strip()),
         )
 
     @property
