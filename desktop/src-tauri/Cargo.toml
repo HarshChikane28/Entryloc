@@ -1,6 +1,6 @@
 [package]
 name = "entryloc"
-version = "0.3.0"
+version = "0.3.1"
 description = "Entryloc desktop app"
 authors = ["Entryloc"]
 license = ""

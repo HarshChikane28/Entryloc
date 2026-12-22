@@ -2,7 +2,7 @@
 
 - Every CA decision on a statement line is saved as an example. Similar past examples are shown to
   the model as guidance when it maps a new line.
-- When the CA confirms a mapping, the line's pattern (the narration with numbers removed) becomes a rule,
+- When the CA confirms a mapping, the line's pattern (the narration with numbers and month names removed) becomes a rule,
   and the same pattern is mapped by code next time, without asking the model.
 - If the CA books the same pattern to two different ledgers, the rule is switched off ("conflict"):
   the narration alone isn't enough to decide, so those lines always go to the model and the CA.
@@ -11,23 +11,15 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Sequence
 
 from .ledgers import Ledger
+from .narration import narration_key
 from .store import Store, now_utc
 
 MIN_SIMILARITY = 0.2
-
-
-def narration_key(narration: str) -> str:
-    """'NEFT-SHAH METALS-INV 2231' and 'NEFT-SHAH METALS-INV 0457' share the key 'NEFT SHAH METALS INV #'."""
-    text = re.sub(r"[0-9]+", "#", narration.upper())
-    text = re.sub(r"[^A-Z#]+", " ", text)
-    text = re.sub(r"#(\s*#)+", "#", text)
-    return " ".join(text.split())
 
 
 def _tokens(key: str) -> set[str]:

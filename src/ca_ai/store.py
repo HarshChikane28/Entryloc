@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Iterator, Sequence
 
 from .ledgers import Ledger
+from .narration import narration_key
 from .statements import StatementLine
 
 SCHEMA = """
@@ -294,6 +295,27 @@ def _json_or_none(text: str | None):
     return json.loads(text) if text else None
 
 
+def _rekey_rules(conn: sqlite3.Connection) -> None:
+    """Rules learned before 2026-12-22 kept month names in their key ('...BILL OCT'), so the same bill next month
+    wasn't recognised. Works each key out again; rules that now share a key are merged: the same ledger adds up the
+    confirmations, different ledgers (or a conflict already) make the merged rule a conflict, as learning would."""
+    rows = [dict(r) for r in conn.execute("SELECT company_id, key, drcr, ledger, confirmations, status, updated_at FROM rules")]
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        groups.setdefault((r["company_id"], narration_key(r["key"]), r["drcr"]), []).append(r)
+    for (company_id, key, drcr), rs in groups.items():
+        if len(rs) == 1 and rs[0]["key"] == key:
+            continue
+        latest = max(rs, key=lambda r: r["updated_at"])
+        agree = len({r["ledger"] for r in rs}) == 1 and all(r["status"] == "active" for r in rs)
+        for r in rs:
+            conn.execute("DELETE FROM rules WHERE company_id = ? AND key = ? AND drcr = ?", (company_id, r["key"], drcr))
+        conn.execute("INSERT INTO rules (company_id, key, drcr, ledger, confirmations, status, updated_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (company_id, key, drcr, latest["ledger"], sum(r["confirmations"] for r in rs) if agree else 1,
+                      "active" if agree else "conflict", latest["updated_at"]))
+
+
 class Store:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -308,6 +330,7 @@ class Store:
                                        ("companies", "quickbooks_realm", "TEXT")):
                 if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            _rekey_rules(conn)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

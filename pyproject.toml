@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ca-ai"
-version = "0.3.0"
+version = "0.3.1"
 description = "Local-first AI harness for Indian CA firms (backend). Synthetic data only in development."
 requires-python = ">=3.11"
 dependencies = [

@@ -97,6 +97,54 @@ def test_narration_key_ignores_numbers():
     assert narration_key("NEFT-SHAH METALS-INV 2231") == narration_key("NEFT-SHAH METALS-INV 0457") == "NEFT SHAH METALS INV #"
 
 
+@pytest.mark.parametrize("first, second", [
+    ("UPI-MSEDCL-ELECTRICITY BILL OCT", "UPI-MSEDCL-ELECTRICITY BILL JAN"),
+    ("SALARY OCT-NEFT BATCH 12 EMPLOYEES", "SALARY JAN-NEFT BATCH 12 EMPLOYEES"),
+    ("RENT FOR OCT2024", "RENT FOR 24-JAN"),
+    ("OFFICE RENT SEPTEMBER 2025", "OFFICE RENT DEC 2025"),
+])
+def test_narration_key_ignores_month_names(first, second):
+    assert narration_key(first) == narration_key(second)
+    assert narration_key(narration_key(first)) == narration_key(first)  # a stored key works out to itself
+
+
+def test_narration_key_keeps_words_that_start_like_months():
+    assert narration_key("POS-MAYFAIR STORES") == "POS MAYFAIR STORES"
+    assert narration_key("POS-DECATHLON SPORTS") != narration_key("POS-SPORTS")
+
+
+def test_monthly_bill_is_recognised_next_month(memory_and_company):
+    memory, cid = memory_and_company
+    memory.learn(cid, "UPI-MSEDCL-ELECTRICITY BILL OCT", "Dr", Decimal("6480"), "Electricity Charges", None, "CA")
+    assert memory.rule_for(cid, "UPI-MSEDCL-ELECTRICITY BILL JAN", "Dr") == "Electricity Charges"
+
+
+def _raw_rule(store, cid, key, ledger, confirmations=1, status="active", updated="2026-12-01T00:00:00+00:00"):
+    with store.connect() as conn:
+        conn.execute("INSERT INTO rules (company_id, key, drcr, ledger, confirmations, status, updated_at) "
+                     "VALUES (?, ?, 'Dr', ?, ?, ?, ?)", (cid, key, ledger, confirmations, status, updated))
+
+
+def test_old_rule_keys_with_months_are_upgraded(tmp_path):
+    store = Store(tmp_path / "db.sqlite3")
+    cid = store.create_company("Example Traders Pvt Ltd", "Example Traders Pvt Ltd", "Example Traders Pvt Ltd (Shadow)").id
+    _raw_rule(store, cid, "UPI MSEDCL ELECTRICITY BILL OCT", "Electricity Charges", 2)
+    _raw_rule(store, cid, "UPI MSEDCL ELECTRICITY BILL NOV", "Electricity Charges", 1, updated="2026-12-02T00:00:00+00:00")
+    _raw_rule(store, cid, "NEFT DR SHREE PROPERTIES OFFICE RENT OCT", "Rent")
+    _raw_rule(store, cid, "NEFT DR SHREE PROPERTIES OFFICE RENT NOV", "Repairs")
+    _raw_rule(store, cid, "ATM WDL ANDHERI EAST", "Cash", 4)
+    memory = Memory(Store(tmp_path / "db.sqlite3"))  # opening the store again runs the upgrade
+    rules = {r["key"]: r for r in memory.rules(cid)}
+    assert set(rules) == {"UPI MSEDCL ELECTRICITY BILL #", "NEFT DR SHREE PROPERTIES OFFICE RENT #", "ATM WDL ANDHERI EAST"}
+    assert (rules["UPI MSEDCL ELECTRICITY BILL #"]["confirmations"], rules["UPI MSEDCL ELECTRICITY BILL #"]["status"]) == (3, "active")
+    assert rules["NEFT DR SHREE PROPERTIES OFFICE RENT #"]["status"] == "conflict"  # two ledgers: ask the CA again
+    assert (rules["ATM WDL ANDHERI EAST"]["confirmations"], rules["ATM WDL ANDHERI EAST"]["status"]) == (4, "active")
+    assert memory.rule_for(cid, "UPI-MSEDCL-ELECTRICITY BILL JAN", "Dr") == "Electricity Charges"
+    assert memory.rule_for(cid, "NEFT DR-SHREE PROPERTIES-OFFICE RENT JAN", "Dr") is None
+    Store(tmp_path / "db.sqlite3")  # opening again changes nothing
+    assert {r["key"]: r["confirmations"] for r in memory.rules(cid)} == {k: r["confirmations"] for k, r in rules.items()}
+
+
 def test_fine_tuning_export(memory_and_company):
     memory, cid = memory_and_company
     memory.learn(cid, "ATM WDL-ANDHERI W", "Dr", Decimal("10000"), "Cash", None, "CA")
