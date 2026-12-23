@@ -58,6 +58,13 @@ export function Review({ batchId }: { batchId: number }) {
       newledger: all.filter(isNewLedger).length, all: all.length };
   }, [batch]);
 
+  // Opening a statement with nothing left to review shows every line, not an empty table.
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    if (!batch || !firstLoad.current) return;
+    firstLoad.current = false;
+    if (batch.status !== "mapping" && !batch.lines.some(isToReview)) setFilter("all");
+  }, [batch]);
   useEffect(() => { if (sel === null || !lines.some((l) => l.line_no === sel)) setSel(lines[0]?.line_no ?? null); }, [lines, sel]);
   useEffect(() => { if (sel !== null) rowRefs.current.get(sel)?.scrollIntoView({ block: "nearest" }); }, [sel]);
 
@@ -101,27 +108,49 @@ export function Review({ batchId }: { batchId: number }) {
 
   if (!batch) return error ? <ErrorBox error={error} /> : <div className="empty">Loading…</div>;
   const s = batch.summary;
+  const qb = company?.software === "quickbooks";
+  const g = guide(batch, counts.review, qb, company?.shadow_company ?? "the copy company", company?.tally_company ?? "the real books", reviewer);
+  const showLine = (n: number) => { setFilter("all"); setSel(n); };
+  const doGuide = (a: GuideAction) => {
+    if (a.kind === "filter") { setFilter("review"); setSel(null); }
+    else if (a.kind === "line") showLine(a.line);
+    else flash(a.target);
+  };
 
   return (
     <div className="stack">
-      <div className="row wrap">
-        <button className="btn ghost" onClick={() => go({ name: "statements" })}>← Statements</button>
-        <b>{batch.source_file}</b><span className="muted">· {batch.bank_ledger} · uploaded {fmtDate(batch.created_at)}</span>
-        <StatusBadge status={batch.status} />
-        <span className="spacer" />
-        <Steps status={batch.status} qb={company?.software === "quickbooks"} />
+      <div className="review-head">
+        <button className="btn secondary small" onClick={() => go({ name: "statements" })}>← All statements</button>
+        <div className="review-title">
+          <div className="row wrap"><b className="file">{batch.source_file}</b><StatusBadge status={batch.status} /></div>
+          <div className="small muted">Bank ledger <b>{batch.bank_ledger}</b> · uploaded {fmtDate(batch.created_at)}</div>
+        </div>
       </div>
 
-      <div className="card flush summary-bar">
-        <span><b>{s.lines}</b> lines</span>
-        <span style={{ color: "var(--amber)" }}><b>{counts.review}</b> to review</span>
-        <span><b>{s.by_rule}</b> by rule</span>
-        <span><b>{s.by_name}</b> by name</span>
-        <span style={{ color: "var(--indigo)" }}><b>{s.by_model}</b> by AI</span>
-        <span style={{ color: s.without_ledger ? "var(--red)" : undefined }}><b>{s.without_ledger}</b> without ledger</span>
-        <span><b>{s.new_ledgers_pending ?? 0}</b> new ledgers pending</span>
-        <span style={{ color: s.errors ? "var(--red)" : undefined }}><b>{s.errors}</b> errors</span>
-        {s.pending > 0 && <span style={{ color: "var(--indigo)" }}><b>{s.pending}</b> still mapping</span>}
+      <div className="card progress-card">
+        <Steps at={g.step} state={g.state} qb={qb} />
+        <div className={`guide ${g.state}`} role="status">
+          <div className="guide-text">
+            <div className="guide-step">{g.state === "done" ? "All steps done" : `Step ${g.step + 1} of 4 · what to do now`}</div>
+            <div className="guide-title">{g.title}</div>
+            <div className="guide-detail">{g.detail}</div>
+          </div>
+          {g.actions.length > 0 && <div className="guide-actions">
+            {g.actions.map((a) => <button key={a.label} className="btn secondary" onClick={() => doGuide(a)}>{a.label}</button>)}
+          </div>}
+        </div>
+      </div>
+
+      <div className="stat-strip" aria-label="Statement summary">
+        <Stat n={s.lines} label={s.lines === 1 ? "line" : "lines"} />
+        <Stat n={counts.review} label="to review" tone={counts.review ? "amber" : undefined} />
+        <Stat n={s.by_rule} label="by rule" />
+        <Stat n={s.by_name} label="by name" />
+        <Stat n={s.by_model} label="by AI" tone="indigo" />
+        <Stat n={s.without_ledger} label="without ledger" tone={s.without_ledger ? "red" : undefined} />
+        <Stat n={s.new_ledgers_pending ?? 0} label={s.new_ledgers_pending === 1 ? "new ledger to approve" : "new ledgers to approve"} tone={s.new_ledgers_pending ? "indigo" : undefined} />
+        <Stat n={s.errors} label={s.errors === 1 ? "error" : "errors"} tone={s.errors ? "red" : undefined} />
+        {s.pending > 0 && <Stat n={s.pending} label="still mapping" tone="indigo" />}
       </div>
 
       <ErrorBox error={error} onClose={() => setError(null)} />
@@ -135,13 +164,17 @@ export function Review({ batchId }: { batchId: number }) {
 
       <div className="review">
         <div className="card flush">
-          <div className="tabs" role="tablist">
-            {([["review", "To review"], ["noledger", "No ledger"], ["newledger", "New ledger"], ["all", "All"]] as const).map(([f, label]) => (
-              <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} onClick={() => setFilter(f)}>
-                {label}<span className="n">{counts[f]}</span></button>))}
-          </div>
-          <div className="small muted kbd-hint">
-            <span className="kbd">↑</span> <span className="kbd">↓</span> move · <span className="kbd">Enter</span> confirm · <span className="kbd">L</span> change ledger · <span className="kbd">N</span> new ledger
+          <div className="table-tools">
+            <span className="small muted">Show</span>
+            <div className="seg" role="tablist" aria-label="Which lines to show">
+              {([["review", "To review"], ["noledger", "No ledger"], ["newledger", "New ledger"], ["all", "All lines"]] as const).map(([f, label]) => (
+                <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} onClick={() => setFilter(f)}>
+                  {label}<span className="n">{counts[f]}</span></button>))}
+            </div>
+            <span className="spacer" />
+            <span className="small muted kbd-hint" title="Keyboard shortcuts on the selected line">
+              Keys: <span className="kbd">↑</span><span className="kbd">↓</span> move · <span className="kbd">Enter</span> confirm · <span className="kbd">L</span> change · <span className="kbd">N</span> new ledger
+            </span>
           </div>
           <div className="review-table-wrap">
             <table className="grid">
@@ -186,9 +219,13 @@ export function Review({ batchId }: { batchId: number }) {
         </div>
 
         <div className="side">
+          {/* Ledgers waiting for approval block the copy: they go first so they can't be missed. */}
+          {(batch.new_ledgers ?? []).some((n) => n.status === "proposed") && !locked &&
+            <NewLedgers batch={batch} reload={load} setError={setError} locked={locked} onLine={showLine} />}
           <Actions batch={batch} onChange={setBatch} setError={setError} reload={load} />
-          <Checks checks={batch.checks} onJump={(n) => { setFilter("all"); setSel(n); }} />
-          <NewLedgers batch={batch} reload={load} setError={setError} locked={locked} />
+          <Checks checks={batch.checks} onJump={showLine} />
+          {!((batch.new_ledgers ?? []).some((n) => n.status === "proposed") && !locked) &&
+            <NewLedgers batch={batch} reload={load} setError={setError} locked={locked} onLine={showLine} />}
         </div>
       </div>
 
@@ -211,18 +248,95 @@ export function Review({ batchId }: { batchId: number }) {
   );
 }
 
-function Steps({ status, qb }: { status: Batch["status"]; qb?: boolean }) {
-  const order = ["proposed", "shadow_posted", "approved", "posted"];
-  const at = status === "post_failed" ? 3 : Math.max(order.indexOf(status), 0);
-  const names = qb ? ["Review", "Check with QuickBooks", "Approve", "Post to QuickBooks"]
-    : ["Review", "Write to copy · check in Tally", "Approve", "Post to real books"];
+type GuideAction = { label: string } & ({ kind: "filter" } | { kind: "line"; line: number } | { kind: "flash"; target: string });
+type Guide = { step: number; state: "now" | "fail" | "done"; title: string; detail: string; actions: GuideAction[] };
+
+/** Scrolls a panel on the right into view and makes it blink once, so "on the right" is never a hunt. */
+function flash(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  window.setTimeout(() => el.classList.remove("flash"), 1800);
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Where the statement stands and the one thing to do next. The steps follow the work, not only the status:
+ *  a statement whose lines are all reviewed is on step 2 even though its status is still "proposed". */
+export function guide(batch: Batch, toReview: number, qb: boolean, copy: string, real: string, reviewer: string): Guide {
+  const proposedNew = (batch.new_ledgers ?? []).filter((n) => n.status === "proposed").length;
+  const errors = batch.checks.filter((c) => c.severity === "error").length;
+  const reviews = batch.checks.filter((c) => c.severity === "review").length;
+  const showButton: GuideAction = { label: "Show me the button", kind: "flash", target: "next-step" };
+  switch (batch.status) {
+    case "mapping":
+      return { step: 0, state: "now", title: "The AI is mapping the lines", detail: "You can start on the lines that are done. The rest appear as they're mapped.", actions: [] };
+    case "proposed": {
+      if (toReview > 0) return { step: 0, state: "now", title: `Review ${plural(toReview, "line")}`,
+        detail: "Each highlighted line needs your decision: confirm the ledger shown, change it, or create a new ledger.",
+        actions: [{ label: "Show lines to review", kind: "filter" }] };
+      if (proposedNew > 0) return { step: 0, state: "now", title: `Approve ${plural(proposedNew, "new ledger")}`,
+        detail: "The AI suggested ledgers that aren't in Tally yet. Check each name and group, then approve or reject it.",
+        actions: [{ label: "Show new ledgers", kind: "flash", target: "new-ledgers" }] };
+      if (errors > 0) return { step: 0, state: "fail", title: `Fix ${plural(errors, "error")} first`,
+        detail: "Errors block writing anywhere. Each one is listed under Checks with the line it's on.",
+        actions: [{ label: "Show checks", kind: "flash", target: "checks" }] };
+      const r = batch.shadow_result;
+      if (!qb && r && !r.ok) {
+        const msgs = Array.isArray(r.line_errors) ? r.line_errors.map(String) : Object.values(r.line_errors ?? {}).map(String);
+        const missing = [...new Set(msgs.map((m) => /Ledger '(.+?)' does not exist/i.exec(m)?.[1]).filter(Boolean) as string[])];
+        const using = batch.lines.filter((l) => l.ledger && missing.includes(l.ledger));
+        if (using.length > 0) return { step: 1, state: "fail", title: `${copy} doesn't have ${missing.length === 1 ? `the ledger “${missing[0]}”` : `${missing.length} of the ledgers used`}`,
+          detail: `Tally refused the entries. ${using.length === 1 ? `Line ${using[0].line_no} is` : `Lines ${using.map((l) => l.line_no).join(", ")} are`} booked to ${missing.length === 1 ? "it" : "them"}. ` +
+            `Change the ledger on ${using.length === 1 ? "that line" : "those lines"}, or create it in ${copy} too, then write to the copy again.`,
+          actions: using.slice(0, 3).map((l) => ({ label: `Show line ${l.line_no}`, kind: "line" as const, line: l.line_no })) };
+        return { step: 1, state: "fail", title: "Tally refused something in the copy",
+          detail: `Read the reason under Next step, fix it, then write to ${copy} again.`, actions: [{ label: "Show the reason", kind: "flash", target: "next-step" }] };
+      }
+      return qb
+        ? { step: 1, state: "now", title: "Check the entries with QuickBooks", detail: "Every line is decided. Entryloc builds each entry against the client's QuickBooks accounts. Nothing is sent yet.", actions: [showButton] }
+        : { step: 1, state: "now", title: `Write to the copy company (${copy})`, detail: `Every line is decided. Write the entries to ${copy}, then open it in TallyPrime and look at them.`, actions: [showButton] };
+    }
+    case "shadow_posted":
+      if (errors + reviews > 0) return { step: 2, state: "now", title: `Clear ${plural(errors + reviews, "check")} before approving`,
+        detail: "Checks marked “review” need a look before you can approve.", actions: [{ label: "Show checks", kind: "flash", target: "checks" }] };
+      return { step: 2, state: "now", title: qb ? `Approve as ${reviewer || "yourself"}` : `Check ${copy} in TallyPrime, then approve`,
+        detail: qb ? "Every entry fits the client's QuickBooks accounts. Approve to allow posting." : `Open ${copy} in TallyPrime and look at the entries. If they're right, approve as ${reviewer || "yourself"}.`,
+        actions: [showButton] };
+    case "approved":
+      return { step: 3, state: "now", title: qb ? "Post to QuickBooks" : `Post to the real books (${real})`,
+        detail: `Approved by ${batch.approved_by}. Posting writes ${plural(batch.lines.length, "entry", "entries")} ${qb ? "to QuickBooks" : `to ${real}`}.`, actions: [showButton] };
+    case "post_failed":
+      return { step: 3, state: "fail", title: qb ? "Some entries didn't go to QuickBooks" : "Posting to the real books failed",
+        detail: qb ? "The ones that went in are kept. Fix the problem shown, then post the rest." : `Check ${real} in TallyPrime before doing anything else.`,
+        actions: [{ label: "Show the result", kind: "flash", target: "next-step" }] };
+    case "posted":
+      return { step: 3, state: "done", title: `Posted to ${qb ? "QuickBooks" : real}`, detail: "Nothing more to do for this statement.", actions: [] };
+    default:
+      return { step: 0, state: "now", title: "Review the lines", detail: "", actions: [] };
+  }
+}
+
+function Steps({ at, state, qb }: { at: number; state: Guide["state"]; qb?: boolean }) {
+  const names = qb ? ["Review lines", "Check with QuickBooks", "Approve", "Post to QuickBooks"]
+    : ["Review lines", "Write to copy · check in Tally", "Approve", "Post to real books"];
   return (
-    <div className="steps">
-      {names.map((n, i) => (
-        <span key={n} className={`s ${status === "post_failed" && i === 3 ? "fail" : i < at || status === "posted" ? "done" : i === at ? "now" : ""}`}>{i + 1}. {n}</span>
-      ))}
-    </div>
+    <ol className="stepper" aria-label="Progress">
+      {names.map((n, i) => {
+        const cls = state === "done" || i < at ? "done" : i === at ? (state === "fail" ? "fail" : "now") : "later";
+        return (
+          <li key={n} className={cls} aria-current={i === at && state !== "done" ? "step" : undefined}>
+            <span className="dot-n">{cls === "done" ? "✓" : cls === "fail" ? "!" : i + 1}</span>
+            <span className="lbl">{n}{i === at && state !== "done" && <span className="here">{state === "fail" ? "needs attention" : "you are here"}</span>}</span>
+          </li>);
+      })}
+    </ol>
   );
+}
+
+function Stat({ n, label, tone }: { n: number; label: string; tone?: "amber" | "indigo" | "red" }) {
+  return <div className={`stat ${tone ?? ""}`}><b>{n}</b><span>{label}</span></div>;
 }
 
 function Checks({ checks, onJump }: { checks: Check[]; onJump: (line: number) => void }) {
@@ -238,7 +352,7 @@ function Checks({ checks, onJump }: { checks: Check[]; onJump: (line: number) =>
   const sorted = [...groups.values()].sort((a, b) => order[a.c.severity] - order[b.c.severity]);
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <div className="card">
+    <div className="card" id="checks">
       <h3>Checks</h3>
       {sorted.length === 0 ? <div className="small" style={{ color: "var(--green)" }}>✓ No problems found.</div> :
         <div style={{ maxHeight: 260, overflow: "auto" }}>
@@ -286,7 +400,7 @@ function Actions({ batch, onChange, setError, reload }: { batch: Batch; onChange
     : errors + reviews ? `${errors + reviews} check${errors + reviews > 1 ? "s" : ""} still open` : "";
 
   return (
-    <div className="card">
+    <div className="card" id="next-step">
       <h3>Next step</h3>
       {batch.status === "mapping" && <p className="muted">The AI is still mapping lines. You can review what's done.</p>}
       {batch.status === "proposed" && unmapped > 0 && (
@@ -398,25 +512,54 @@ function ResultBox({ label, r }: { label: string; r: NonNullable<Batch["shadow_r
   );
 }
 
-function NewLedgers({ batch, reload, setError, locked }: { batch: Batch; reload: () => Promise<void>; setError: (e: unknown) => void; locked: boolean }) {
-  const { reviewer, toast } = useApp();
+function NewLedgers({ batch, reload, setError, locked, onLine }: {
+  batch: Batch; reload: () => Promise<void>; setError: (e: unknown) => void; locked: boolean; onLine: (line: number) => void;
+}) {
+  const { reviewer, toast, company } = useApp();
   const [editing, setEditing] = useState<NewLedger | null>(null);
   const [rejecting, setRejecting] = useState<NewLedger | null>(null);
+  const [showDone, setShowDone] = useState(false);
   const list = batch.new_ledgers ?? [];
   if (list.length === 0) return null;
+  const waiting = list.filter((n) => n.status === "proposed");
+  const decided = list.filter((n) => n.status !== "proposed");
+  const count = (st: NewLedger["status"]) => decided.filter((n) => n.status === st).length;
+  const qb = company?.software === "quickbooks";
+  const urgent = waiting.length > 0 && !locked;
+  const lineLink = (n: NewLedger) => n.line_no ? <button className="linkish" onClick={() => onLine(n.line_no!)}>line {n.line_no}</button> : null;
   return (
-    <div className="card">
-      <h3>New ledgers</h3>
-      {list.map((n) => (
-        <div key={n.id} className="check" style={{ cursor: "default", display: "block" }}>
-          <div className="row"><b>{n.name}</b><span className="spacer" />
-            <Badge tone={n.status === "proposed" ? "indigo" : n.status === "rejected" ? "grey" : "green"}>{n.status}</Badge></div>
-          <div className="small muted">{n.group} · by {n.source === "model" ? "AI" : n.proposed_by}{n.line_no ? ` · line ${n.line_no}` : ""}</div>
-          {n.reason && <div className="small muted">{n.reason}</div>}
-          {n.status === "proposed" && !locked && <div className="row" style={{ marginTop: 6 }}>
-            <button className="btn primary small" onClick={() => setEditing(n)}>Check & approve</button>
-            <button className="btn ghost small" onClick={() => setRejecting(n)}>Reject</button></div>}
+    <div className={`card${urgent ? " attention" : ""}`} id="new-ledgers">
+      {urgent ? <>
+        <div className="attention-head"><span className="pill">Needs you</span>
+          <h3>{plural(waiting.length, "new ledger")} to approve</h3></div>
+        <p className="small muted">The AI suggested {waiting.length === 1 ? "this ledger" : "these ledgers"}. {waiting.length === 1 ? "It isn't" : "They aren't"} in Tally yet.
+          Check the name and group, then approve or reject. Writing to the copy waits until each one is decided.</p>
+      </> : <h3>New ledgers</h3>}
+
+      {waiting.map((n) => (
+        <div key={n.id} className="nl-item">
+          <div className="row"><b className="nl-name">{n.name}</b><span className="spacer" /><Badge tone="indigo">waiting</Badge></div>
+          <div className="small muted">{n.group} · suggested by {n.source === "model" ? "AI" : n.proposed_by}{n.line_no ? " · " : ""}{lineLink(n)}</div>
+          {n.reason && <div className="small muted">“{n.reason}”</div>}
+          {!locked && <div className="row nl-actions">
+            <button className="btn primary" onClick={() => setEditing(n)}>Check & approve</button>
+            <button className="btn secondary" onClick={() => setRejecting(n)}>Reject</button></div>}
         </div>))}
+
+      {decided.length > 0 && <div className="nl-done">
+        <div className="row">
+          <span className="small">{[count("approved") && `${count("approved")} approved`, count("created") && `${count("created")} created in Tally`,
+            count("rejected") && `${count("rejected")} rejected`].filter(Boolean).join(" · ")}</span>
+          <span className="spacer" />
+          <button className="linkish" onClick={() => setShowDone(!showDone)}>{showDone ? "Hide list" : "Show list"}</button>
+        </div>
+        {count("approved") > 0 && !qb && <div className="small muted">Approved ledgers are created in {company?.shadow_company ?? "the copy"} when you write to the copy, and in {company?.tally_company ?? "the real books"} when you post.</div>}
+        {showDone && decided.map((n) => (
+          <div key={n.id} className="nl-row small">
+            <span><b>{n.name}</b> <span className="muted">· {n.group}{n.line_no ? " · " : ""}</span>{lineLink(n)}</span>
+            <Badge tone={n.status === "rejected" ? "grey" : "green"}>{n.status === "created" ? "created" : n.status}</Badge>
+          </div>))}
+      </div>}
       {editing && <NewLedgerForm existing={editing} onClose={() => setEditing(null)} onSave={async (name, group, details) => {
         if (!reviewer) { setError(new Error("Type your name in “Reviewing as” first.")); return; }
         try { await api.approveNewLedger(editing.id, reviewer, { name, group, details }); toast(`Ledger “${name}” approved.`); setEditing(null); await reload(); }

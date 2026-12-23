@@ -1,6 +1,8 @@
-// Typed client for the local backend (docs/API.md). Every call goes to 127.0.0.1:8765 only.
+// Typed client for the local backend (docs/API.md). Every call goes to this PC only: 127.0.0.1:8765, or in development
+// another port on 127.0.0.1 given as VITE_ENGINE_PORT (to look at the screens against a scratch engine).
 
-export const API_BASE = "http://127.0.0.1:8765";
+const devPort = import.meta.env.DEV ? String(import.meta.env.VITE_ENGINE_PORT ?? "") : "";
+export const API_BASE = `http://127.0.0.1:${/^\d{2,5}$/.test(devPort) ? devPort : "8765"}`;
 
 export type Health = {
   status: string;

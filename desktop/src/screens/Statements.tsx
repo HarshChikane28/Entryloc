@@ -62,9 +62,12 @@ function Upload({ companyId, onUploaded }: { companyId: number; onUploaded: (b: 
 
   useEffect(() => {
     api.ledgers(companyId).then((l) => {
-      const banks = l.filter((x) => x.is_cash_or_bank);
+      // Bank accounts first, cash after. Nothing is picked for you: a statement booked against the wrong bank ledger
+      // (e.g. Cash, which used to be picked because it came first) posts every line to the wrong account.
+      const banks = l.filter((x) => x.is_cash_or_bank)
+        .sort((a, b) => Number(/cash/i.test(a.group)) - Number(/cash/i.test(b.group)) || a.name.localeCompare(b.name));
       setLedgers(banks);
-      setBank((b) => (banks.some((x) => x.name === b) ? b : banks[0]?.name ?? ""));
+      setBank((b) => (banks.some((x) => x.name === b) ? b : banks.length === 1 ? banks[0].name : ""));
     }).catch(setError);
   }, [companyId]);
 
@@ -90,8 +93,9 @@ function Upload({ companyId, onUploaded }: { companyId: number; onUploaded: (b: 
         <label className="field" style={{ flex: "1 1 220px" }}>
           <span>{software === "quickbooks" ? "Bank account in QuickBooks" : "Bank ledger in Tally"}</span>
           <select className="text" value={bank} onChange={(e) => setBank(e.target.value)}>
-            {ledgers.length === 0 && <option value="">No cash or bank ledgers: read them from Tally first</option>}
-            {ledgers.map((l) => <option key={l.name}>{l.name}</option>)}
+            {ledgers.length === 0 ? <option value="">No cash or bank ledgers: read them from Tally first</option>
+              : <option value="" disabled>Choose the account this statement is for…</option>}
+            {ledgers.map((l) => <option key={l.name} value={l.name}>{l.name} ({l.group})</option>)}
           </select>
         </label>
         <button className="btn primary" disabled={!file || !bank || busy} onClick={submit}>{busy ? "Uploading…" : "Upload and map"}</button>
